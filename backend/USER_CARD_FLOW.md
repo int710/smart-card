@@ -1,0 +1,88 @@
+# Hồ sơ tài khoản và dữ liệu smart card
+
+## Quy tắc dữ liệu
+
+- Hồ sơ liên kết tài khoản trong `user_profiles`/`user_accounts` là riêng: dùng cấp phát, đăng nhập, liên kết quyền sở hữu. Không tự đổi hồ sơ này khi chủ thẻ sửa dữ liệu chip.
+- Smart card là nguồn chính cho thông tin đang có trên thẻ, PIN và số dư. SQL giữ bản đồng bộ, nhật ký thao tác và lịch sử thuê; không thể dùng SQL thay cho xác minh PIN hay ghi chip.
+- Cố định sau cấp phát: mã KOS/ID chip, mã hồ sơ trên thẻ, họ tên, ngày sinh và liên kết chủ sở hữu. Ảnh cập nhật riêng sau quét thẻ + PIN, JPEG tối đa4096 byte và lưu AES trên chip.
+- Được sửa: quê quán `quequan` (64 byte UTF-8), điện thoại `phone` (32 byte), email `email` (64 byte).
+- Không dùng địa chỉ liên hệ/tạm trú và liên hệ khẩn cấp. Frontend/API/applet mới không cung cấp các field này. Các cột SQL cũ được giữ để bảo toàn dữ liệu lịch sử, không được đọc/ghi bởi luồng hiện hành.
+
+## Cấp phát
+
+1. Admin tạo hồ sơ, sau đó tạo tài khoản; mật khẩu tài khoản độc lập với PIN thẻ.
+2. Đặt thẻ trắng có applet giao thức 4 (AES/RSA/ảnh) vào PC/SC; chọn hồ sơ và cấp thẻ.
+3. Backend ghi ID, mã hồ sơ, họ tên, ngày sinh, quê quán và điện thoại/email ban đầu lên chip, cấp khóa quản trị và mã kích hoạt, rồi khóa định danh.
+4. Chủ thẻ nhập mã kích hoạt để tự tạo PIN. Giao dịch/cập nhật về sau cần đúng thẻ và PIN.
+5. Cấp phát gián đoạn chỉ tiếp tục với đúng hồ sơ và ID đang cấp; không ghi đè lên thẻ khác.
+
+Mã KOS = KOS + yyMMdd theo Asia/Ho_Chi_Minh + 7 chữ số thứ tự. PostgreSQL cấp số nguyên tử và lưu reservation không tái sử dụng, giữ unique card_id/chip_id. Không tách thành hai database cấp mã độc lập hoặc reset ledger. Mỗi ngày tối đa 9.999.999 mã, năm cấp 2000–2099. ID nén 8 byte được đối chiếu liên kết SQL để giữ tương thích thẻ hex cũ.
+
+## Cập nhật tại trạm
+
+Trang chủ chia 4 tab: Thuê & trả tủ, Thông tin thẻ, Ví trên thẻ, Tài khoản. Đầu đọc và mục xác minh PIN nằm ở cột bên cạnh.
+
+1. Quét thẻ và xác minh PIN; trạm đọc thông tin trực tiếp từ chip.
+2. Trong Thông tin thẻ, trường định danh luôn disabled. Ba trường quê quán/điện thoại/email chỉ mở khi đã xác minh và đọc được hồ sơ.
+3. Nhập đủ ba trường (chuỗi rỗng để xóa trường tùy chọn), nhập PIN xác nhận rồi lưu.
+4. Backend kiểm tra danh sách field, định dạng, giới hạn byte, phiên bản firmware và xác minh PIN trực tiếp với chip.
+5. INS 16 ghi cả ba trường và revision trong một Java Card transaction; sau đó backend đọc lại dữ liệu chip rồi cập nhật bản lưu SQL. Không ghi hồ sơ tài khoản.
+6. Backend đóng phiên PIN trong finally. UI xóa dữ liệu nhạy cảm và khóa lại form; cần xác minh PIN để đọc lần nữa.
+
+PUT /api/profile tại trạm và hai alias cập nhật của tài khoản hiện có đều dùng chung quy tắc `pin`, `quequan`, `phone`, `email`; field ngoài danh sách bị từ chối. Đăng nhập tài khoản không thay cho thẻ/PIN. Tab tài khoản chỉ xem dữ liệu đã đồng bộ và hướng dẫn về tab Thông tin thẻ khi muốn sửa.
+
+Chữ ký hồ sơ cấp phát dùng quê quán tại lúc phát hành (`issued_hometown`), tách khỏi quê quán hiện hành đọc từ chip. Migration V7 sao lưu giá trị cũ để thay đổi quê quán hợp lệ không gây lỗi chữ ký. Đây là HMAC bản lưu, không phải bằng chứng xác thực mật mã chip.
+
+## Applet / JCIDE
+
+- Source chính: `jcide-applet/LockerCardApplet.java`.
+- Build: `./jcide-applet/build.ps1`; CAP: `jcide-applet/build/locker/javacard/locker.cap`.
+- SDK mặc định C:/JavaCardKit; Java Card 2.2.2. Package AID F0010203040506, applet AID F001020304050600.
+- Giao thức mới trả 0400 qua INS 0D. INS 16 payload: ba byte độ dài quê quán/điện thoại/email rồi nội dung UTF-8 theo đúng thứ tự, không thêm PIN vào payload. Xác minh PIN bằng INS 02 trước đó.
+- Field 7/8 bị từ chối ngay trên applet. INS 10 không ghi được mã hồ sơ/họ tên/ngày sinh sau cấp. Ảnh dùng PUT /api/profile/photo, các lệnh BEGIN/WRITE/COMMIT INS12 và READ INS13, khối128 byte.
+- Source/build thành công không tự cập nhật JCVM đang chạy. Applet giao thức2/3 còn đọc theo luồng tương thích; giao dịch mới, cập nhật và cấp thẻ mới yêu cầu CAP giao thức4 có khóa RSA ghim và bị từ chối trước ghi nếu chưa tương thích.
+- Nạp lại applet có thể xóa ID, PIN, số dư và hồ sơ đang nằm trong simulator. Không nạp đè thẻ đang dùng chỉ để đổi chính sách nếu chưa chốt xử lý dữ liệu với chủ hệ thống.
+
+Khóa/mở khóa/thu hồi/khôi phục/reset PIN vẫn dùng khóa quản trị riêng từng thẻ; không đổi số dư hay chủ sở hữu. Reset PIN tạo mã kích hoạt mới. PIN mới phải khác PIN cũ, xác nhận khớp; kiểm tra UI/backend/applet. Xóa thẻ là xóa mềm sau thu hồi, giữ lịch sử và mã đã cấp.
+
+## Kiểm chứng và phạm vi
+
+Bộ kiểm thử backend/API đạt, gồm validation field/UTF-8, chặn thiếu thẻ, chặn firmware cũ trước ghi, ghi/đọc lại chip giả lập, đóng phiên PIN, quyền chủ sở hữu, chữ ký sau đổi quê quán và migration. PostgreSQL test dùng schema riêng và tự dọn. Frontend build và converter CAP thành công (0 errors, 0 warnings). Những kiểm thử này không thay thế thử nghiệm trên thẻ phần cứng thật.
+
+Android và API dành riêng cho Android nằm ngoài phạm vi. PC/SC hiện chưa có secure messaging và backend dùng một phiên đầu đọc chung; chưa phải thiết kế nhiều trạm độc lập.
+
+## Modal PIN và bàn phím mô phỏng
+
+- Các thao tác đọc thông tin, xem số dư, lưu thay đổi, nạp/thanh toán, kích hoạt và đổi PIN mở modal có bước quét thẻ và bàn phím số. Gửi/lấy đồ dùng cùng bàn phím trong modal giao dịch.
+- Không có ô nhập PIN bằng bàn phím máy tính hoặc dán. Bấm mỗi phím số thêm đúng một số; ⌫ xóa một số, Xóa hết xóa toàn bộ. Hiển thị rõ số chữ số, không vẽ PIN giả khi đang rỗng.
+- Enter/Space không kích hoạt lặp lại phím số đang focus. Đang gửi yêu cầu thì khóa phím, xác nhận và hủy; có chốt chặn gửi lặp ngay cả trước khi React render trạng thái mới.
+- Đóng/mở modal, đổi thẻ hoặc đổi bước thì bàn phím được xóa. PIN mới phải khác PIN hiện tại và xác nhận khớp; mã kích hoạt gồm 6 số.
+- Kiểm thử frontend: `cd frontend; npm run test:pin` (25 ca: logic phím, xử lý ảnh và component/lifecycle/thao tác tủ trong StrictMode). Fixture UI chỉ chạy bằng Vite dev tại `/tests/pin-pad.html`, không gọi backend/PCSC và không đóng gói vào bản production. Đã kiểm tra bấm 1 ba lần rồi xóa hai lần còn đúng một số, Enter không thêm số, bấm xác nhận hai lần chỉ gửi một yêu cầu mô phỏng.
+
+### Sửa ổn định modal
+
+Dialog sử dụng `<dialog>.showModal()` của trình duyệt; không tự bật/tắt `inert` trên toàn bộ root. Bấm nền ngoài không đóng dialog: dùng Hủy hoặc Escape (khóa khi đang xử lý). Bỏ ép focus về vùng chấm PIN trên mỗi phím, bỏ animation trượt và backdrop blur; giữ khoảng trống scrollbar để không xô lệch bố cục. Nút xem ví trên thẻ không khởi tạo thao tác kéo thẻ khi bấm.
+
+Kiểm thử component tái hiện bản cũ đóng khi bấm nền và kéo focus khỏi phím. Sau sửa: 20 vòng mở/đóng, 20 vòng qua controller thực, không dựng lại dialog khi đổi số, không gửi lặp và không để root bị khóa. Kiểm tra Chrome trên fixture cô lập: bấm mở hai lần nhanh và bấm nền vẫn giữ dialog; bấm 111 rồi xóa hai lần còn một số, vị trí phím/dialog giữ nguyên.
+
+## Trạng thái khóa PIN trong quản trị
+
+Cấp phát thẻ, kho lưu trữ và chi tiết thẻ hiển thị riêng trạng thái vòng đời và trạng thái PIN: chưa kiểm tra, chưa tạo, chưa bị khóa (còn N/3 lần thử), khóa do sai PIN. Có bộ lọc PIN trong danh sách cấp phát. Trạng thái này là lần đọc gần nhất từ chip, kèm thời gian kiểm tra, không phải trạng thái trực tiếp khi thẻ nằm ngoài đầu đọc.
+
+Migration V8 thêm pin_created, pin_tries_remaining và pin_checked_at, ban đầu để null. Không suy ra trạng thái từ failed_pin_attempts cũ. Backend đọc INS 04 khi kết nối/chẩn đoán, sau xác minh thành công/thất bại và sau thao tác quản trị; chỉ ghi nhận cho mã thẻ đã đăng ký. Chẩn đoán đọc được cả thẻ khóa quản trị/thu hồi, không cần nhập PIN và không tự mở khóa. Bộ đếm lỗi mã kích hoạt/khóa quản trị không được dùng làm bộ đếm PIN.
+
+Mở khóa quản trị không mở khóa PIN. Đặt lại PIN trên đúng applet mới khôi phục bộ đếm và đưa thẻ về chờ kích hoạt; trạng thái quản trị SQL không thay thế quyết định của chip.
+
+## Minh họa thao tác tủ
+
+Mã thẻ và số dư nằm cùng hàng trên hình thẻ; chỉ hiển thị ký hiệu đ từ giá tiền, không lặp nhãn VND.
+
+Sơ đồ tủ hiển thị số ngăn, cỡ S/M/L, biểu phí và trạng thái trống/đang sử dụng/của bạn. Chỉ chọn được tủ đúng quyền và loại thao tác. Cửa không tự mở chỉ vì chọn tủ hoặc PIN sai.
+
+Sau khi backend xác nhận gửi/lấy đồ thành công, modal mới bắt đầu minh họa: mở khóa → mở cửa → người dùng bấm cất/lấy đồ → túi di chuyển → bấm đóng cửa → hoàn tất. Ngăn tương ứng trên sơ đồ cũng mở/đóng theo minh họa. Đây là hình hướng dẫn, không phải dữ liệu cảm biến cửa. Các nút minh họa không gọi giao dịch tiền thêm lần nữa. Có thể bỏ qua minh họa; tùy chọn giảm chuyển động được tôn trọng. Đổi thẻ/kết thúc phiên xóa trạng thái minh họa.
+
+Fixture `/tests/locker-motion.html` chỉ chạy trong Vite dev, dùng API adapter trong bộ nhớ và không gửi request xuống backend/PCSC. Không đóng gói fixture này vào production.
+
+## AES/RSA và ảnh — phiên bản4
+
+Thiết kế, lý thuyết, cấu trúc record, APDU, giới hạn và kết quả demo JCVM được trình bày tại [SMART_CARD_AES_RSA_PLAN.md](SMART_CARD_AES_RSA_PLAN.md). Đã chạy cấp thẻ, ảnh AES, đổi/reset PIN, RSA nạp/thanh toán và quản trị trên JCVM thực. Chưa có secure messaging/xác thực terminal; chưa phải ví tiền thật production.

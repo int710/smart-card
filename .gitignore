@@ -1,0 +1,32 @@
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# Smart Locker build outputs and local credentials
+frontend/node_modules/
+frontend/dist/
+backend/target/
+backend/application-local.properties
+jcide-applet/build/
+jcide-applet/tests/target/
+app/**/build/
+app/.gradle/
+app/.kotlin/
+app/.android-user/
+app/local.properties
+app/.idea/
+
+# Local project archive
+/smart-locker-pcsc.zip

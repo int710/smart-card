@@ -1,0 +1,26 @@
+{
+  "name": "smart-locker-react",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "build:backend": "vite build && node scripts/install-to-spring.mjs",
+    "test:pin": "node --test src/lib/pinPadState.test.js src/lib/cardPhoto.test.js tests/pin-components.test.mjs"
+  },
+  "dependencies": {
+    "@tailwindcss/vite": "^4.1.17",
+    "@tanstack/react-query": "^5.108.4",
+    "@vitejs/plugin-react": "^5.1.1",
+    "axios": "^1.21.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "tailwindcss": "^4.1.17",
+    "vite": "^7.2.4"
+  },
+  "devDependencies": {
+    "jsdom": "^31.2.0"
+  }
+}

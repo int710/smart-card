@@ -1,0 +1,404 @@
+package locker;
+
+import javacard.framework.*;
+
+/** Applet thẻ tủ đồ thông minh – bản demo (dữ liệu CHƯA mã hóa). */
+public class LockerCardApplet extends Applet {
+
+    private static final byte CLA_LOCKER = (byte) 0x80;
+    private static final byte INS_CREATE_PIN = 0x01, INS_VERIFY = 0x02,
+            INS_CHANGE_PIN = 0x03, INS_PIN_STATE = 0x04, INS_LOGOUT = 0x05, INS_CARD_ID = 0x06,
+            INS_CARD_REVISION = 0x07, INS_PRE_PERSONALIZE = 0x08, INS_LIFECYCLE_STATE = 0x09,
+            INS_WRITE_INFO = 0x10, INS_READ_INFO = 0x11,
+            INS_WRITE_PHOTO = 0x12, INS_READ_PHOTO = 0x13,
+            INS_WRITE_EXT = 0x14, INS_READ_EXT = 0x15,
+            INS_TOPUP = 0x20, INS_PAY = 0x21, INS_BALANCE = 0x22;
+
+    private static final byte PIN_TRY_LIMIT = 3, PIN_MAX = 8, PIN_MIN = 4;
+    private static final short PHOTO_MAX = 4096;
+    private static final short SW_LOCKED = (short) 0x6983;
+    private static final short SW_INSUFFICIENT = (short) 0x6901;
+
+    // Các trường hồ sơ nằm trong MỘT mảng phẳng `info` (Java Card 2.2.2 không có mảng nhiều chiều).
+    // 1=maND(16) 2=hoten(64) 3=ngaysinh(10) 4=quequan(64)
+    private static final short INFO_SIZE = 154;
+
+    private static short fieldMax(byte f) {
+        switch (f) { case 1: return 16; case 2: return 64; case 3: return 10; case 4: return 64; default: return 0; }
+    }
+
+    private static short fieldOff(byte f) {
+        switch (f) { case 1: return 0; case 2: return 16; case 3: return 80; case 4: return 90; default: return 0; }
+    }
+
+    // Các trường hồ sơ mở rộng: 5=phone(32) 6=email(64) 7=tempAddress(96) 8=emergencyContact(64)
+    private static final short EXT_SIZE = 256;
+    private static short extMax(byte f) {
+        switch (f) { case 5: return 32; case 6: return 64; case 7: return 96; case 8: return 64; default: return 0; }
+    }
+    private static short extOff(byte f) {
+        switch (f) { case 5: return 0; case 6: return 32; case 7: return 96; case 8: return 192; default: return 0; }
+    }
+
+    private OwnerPIN pin;
+    private OwnerPIN activationCode;
+    private boolean activationReady = false;
+    private boolean pinCreated = false;
+    private byte lifecycleState = 0; // 0=PRE_PERSONALIZED, 1=ISSUED_INACTIVE, 2=ACTIVE
+    private boolean coreLocked = false;
+    private byte[] info;
+    private short[] infoLen;
+    private byte[] extInfo;
+    private short[] extInfoLen;
+    private byte[] photo;
+    private short photoLen = 0;
+    private byte[] balance;   // 4 byte big-endian, không dấu
+    private byte[] tmp;      // số tiền gửi xuống (tạm thời)
+    private boolean[] txAuth;   // cờ tạm thời: PIN vừa được xác thực, cho phép ĐÚNG MỘT giao dịch nạp/trả
+    private byte[] res;      // kết quả cộng/trừ trước khi ghi vào balance (tạm thời)
+    private byte[] cardId;      // mã thẻ 8 byte, sinh ngẫu nhiên lúc cài applet, đọc không cần PIN
+    private byte[] cardRevision;
+
+    private LockerCardApplet() {
+        pin = new OwnerPIN(PIN_TRY_LIMIT, PIN_MAX);
+        activationCode = new OwnerPIN(PIN_TRY_LIMIT, (byte)6);
+        info = new byte[INFO_SIZE];
+        infoLen = new short[5];
+        extInfo = new byte[EXT_SIZE];
+        extInfoLen = new short[9];
+        photo = new byte[PHOTO_MAX];
+        balance = new byte[4];
+        tmp = JCSystem.makeTransientByteArray((short) 4, JCSystem.CLEAR_ON_DESELECT);
+        res = JCSystem.makeTransientByteArray((short) 4, JCSystem.CLEAR_ON_DESELECT);
+        txAuth = JCSystem.makeTransientBooleanArray((short) 1, JCSystem.CLEAR_ON_DESELECT);
+        cardId = new byte[8]; // Khởi tạo trắng (0000000000000000), chỉ nhận mã thẻ khi Admin phát hành
+        cardRevision = new byte[4];
+    }
+
+    public static void install(byte[] bArray, short bOffset, byte bLength) {
+        LockerCardApplet a = new LockerCardApplet();
+        byte aidLen = bArray[bOffset];                  // giống mẫu trong tài liệu: AID đăng ký với JCRE
+        if (aidLen == 0) a.register();
+        else a.register(bArray, (short) (bOffset + 1), aidLen);
+    }
+
+    /** Bỏ chọn applet (chọn applet khác) thì hủy phiên PIN. */
+    public void deselect() {
+        pin.reset();
+        txAuth[0] = false;
+    }
+
+    public void process(APDU apdu) {
+        if (selectingApplet()) return;
+        byte[] buf = apdu.getBuffer();
+        if (buf[ISO7816.OFFSET_CLA] != CLA_LOCKER)
+            ISOException.throwIt(ISO7816.SW_CLA_NOT_SUPPORTED);
+
+        switch (buf[ISO7816.OFFSET_INS]) {
+            case INS_CREATE_PIN:  createPin(apdu); break;
+            case INS_VERIFY:      verifyPin(apdu); break;
+            case INS_CHANGE_PIN:  changePin(apdu); break;
+            case INS_PIN_STATE:
+                buf[0] = pinCreated ? pin.getTriesRemaining() : activationCode.getTriesRemaining();
+                buf[1] = (byte) (pinCreated ? 1 : 0);
+                buf[2] = (byte) (pin.isValidated() ? 1 : 0);
+                buf[3] = (byte) (txAuth[0] ? 1 : 0);
+                apdu.setOutgoingAndSend((short) 0, (short) 4); break;
+            case INS_LOGOUT:      pin.reset(); txAuth[0] = false; break;
+            case INS_CARD_ID:
+                Util.arrayCopy(cardId, (short) 0, buf, (short) 0, (short) 8);
+                apdu.setOutgoingAndSend((short) 0, (short) 8); break;
+            case INS_CARD_REVISION:
+                Util.arrayCopy(cardRevision, (short) 0, buf, (short) 0, (short) 4);
+                apdu.setOutgoingAndSend((short) 0, (short) 4); break;
+            case INS_PRE_PERSONALIZE: prePersonalize(apdu); break;
+            case INS_LIFECYCLE_STATE:
+                buf[0] = lifecycleState;
+                buf[1] = (byte) (coreLocked ? 1 : 0);
+                apdu.setOutgoingAndSend((short) 0, (short) 2); break;
+            case INS_WRITE_INFO:  requirePin(); writeInfo(apdu); break;
+            case INS_READ_INFO:   requirePin(); readInfo(apdu); break;
+            case INS_WRITE_PHOTO: requirePin(); writePhoto(apdu); break;
+            case INS_READ_PHOTO:  requirePin(); readPhoto(apdu); break;
+            case INS_WRITE_EXT:   requirePin(); writeExt(apdu); break;
+            case INS_READ_EXT:    requirePin(); readExt(apdu); break;
+            case INS_TOPUP:       requirePin(); requireTx(); topup(apdu); break;
+            case INS_PAY:         requirePin(); requireTx(); pay(apdu); break;
+            case INS_BALANCE:     requirePin(); getBalance(apdu); break;
+            default: ISOException.throwIt(ISO7816.SW_INS_NOT_SUPPORTED);
+        }
+    }
+
+    /** Nhận dữ liệu lệnh và kiểm tra nhận đủ Lc byte (bộ đệm APDU tối thiểu 133 byte). */
+    private short recv(APDU apdu) {
+        byte[] buf = apdu.getBuffer();
+        short len = apdu.setIncomingAndReceive();
+        if (len != (short) (buf[ISO7816.OFFSET_LC] & 0xFF)) ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+        return len;
+    }
+
+    // ---------- PIN ----------
+    private void requirePin() {
+        if (lifecycleState != 2 || !coreLocked) ISOException.throwIt(ISO7816.SW_CONDITIONS_NOT_SATISFIED);
+        if (pin.getTriesRemaining() == 0) ISOException.throwIt(SW_LOCKED);
+        if (!pin.isValidated()) ISOException.throwIt(ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
+    }
+
+    /** Mỗi giao dịch nạp/trả phải đi sau một lần xác thực PIN riêng (cờ bị xóa sau khi giao dịch thành công). */
+    private void requireTx() {
+        if (!txAuth[0]) ISOException.throwIt(ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
+    }
+
+    private void validateDigits(byte[] buf, short off, short len) {
+        if (len < PIN_MIN || len > PIN_MAX) ISOException.throwIt(ISO7816.SW_WRONG_DATA);
+        for (short i=0;i<len;i++) {
+            byte digit = buf[(short)(off+i)];
+            if (digit < (byte)'0' || digit > (byte)'9') ISOException.throwIt(ISO7816.SW_WRONG_DATA);
+        }
+    }
+
+    private void createPin(APDU apdu) {
+        if (pinCreated || lifecycleState != 1 || !coreLocked || !activationReady)
+            ISOException.throwIt(ISO7816.SW_CONDITIONS_NOT_SATISFIED);
+        byte[] buf = apdu.getBuffer();
+        short len = recv(apdu);
+        if (len < (short)(6+PIN_MIN) || len > (short)(6+PIN_MAX)) ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+        short pinOff = (short)(ISO7816.OFFSET_CDATA+6);
+        validateDigits(buf,pinOff,(short)(len-6));
+        if (activationCode.getTriesRemaining()==0) ISOException.throwIt(SW_LOCKED);
+        if (!activationCode.check(buf,ISO7816.OFFSET_CDATA,(byte)6)) {
+            if (activationCode.getTriesRemaining()==0) ISOException.throwIt(SW_LOCKED);
+            ISOException.throwIt((short)(0x63C0 | activationCode.getTriesRemaining()));
+        }
+        JCSystem.beginTransaction();
+        pin.update(buf, pinOff, (byte)(len-6));
+        pinCreated = true;
+        activationReady = false;
+        lifecycleState = 2;
+        incrementRevision();
+        JCSystem.commitTransaction();
+        activationCode.reset();
+    }
+
+    private void checkOrFail(byte[] buf, short off, short len) {
+        txAuth[0] = false;                         // mọi lần kiểm tra PIN đều thu hồi quyền giao dịch cũ
+        if (pin.getTriesRemaining() == 0) ISOException.throwIt(SW_LOCKED);
+        if (!pin.check(buf, off, (byte) len)) {
+            if (pin.getTriesRemaining() == 0) ISOException.throwIt(SW_LOCKED);
+            ISOException.throwIt((short) (0x63C0 | pin.getTriesRemaining()));
+        }
+    }
+
+    private void verifyPin(APDU apdu) {
+        if (!pinCreated || lifecycleState != 2 || !coreLocked) ISOException.throwIt(ISO7816.SW_CONDITIONS_NOT_SATISFIED);
+        byte[] buf = apdu.getBuffer();
+        short len = recv(apdu);
+        validateDigits(buf, ISO7816.OFFSET_CDATA, len);
+        checkOrFail(buf, ISO7816.OFFSET_CDATA, len);
+        txAuth[0] = true;                          // chỉ lệnh VERIFY (INS 02) mới cấp quyền cho một giao dịch
+    }
+
+    private void changePin(APDU apdu) {
+        if (!pinCreated) ISOException.throwIt(ISO7816.SW_CONDITIONS_NOT_SATISFIED);
+        byte[] buf = apdu.getBuffer();
+        short len = recv(apdu);
+        if (len < 1) ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+        short oldLen = (short) (buf[ISO7816.OFFSET_CDATA] & 0xFF);
+        short newLen = (short) (len - 1 - oldLen);
+        if (oldLen < PIN_MIN || oldLen > PIN_MAX || newLen < PIN_MIN || newLen > PIN_MAX)
+            ISOException.throwIt(ISO7816.SW_WRONG_DATA);
+        short oldOff = (short)(ISO7816.OFFSET_CDATA+1);
+        short newOff = (short)(oldOff+oldLen);
+        validateDigits(buf,oldOff,oldLen);
+        validateDigits(buf,newOff,newLen);
+        checkOrFail(buf,oldOff,oldLen);
+        if (oldLen==newLen && Util.arrayCompare(buf,oldOff,buf,newOff,oldLen)==0)
+            ISOException.throwIt(ISO7816.SW_WRONG_DATA);
+        JCSystem.beginTransaction();
+        pin.update(buf, newOff, (byte) newLen);
+        pin.check(buf, newOff, (byte) newLen);   // giữ trạng thái đã xác thực
+        incrementRevision();
+        JCSystem.commitTransaction();
+    }
+
+    // ---------- Thông tin chủ thẻ ----------
+    private byte fieldId(byte p1) {
+        if (p1 < 1 || p1 > 4) ISOException.throwIt(ISO7816.SW_INCORRECT_P1P2);
+        return p1;
+    }
+
+    private void prePersonalize(APDU apdu) {
+        if (coreLocked) ISOException.throwIt(ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
+        byte[] buf = apdu.getBuffer();
+        byte p1 = buf[ISO7816.OFFSET_P1];
+        if (p1 == (byte) 0x00) {
+            short len = recv(apdu);
+            if (len != 8) ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+            JCSystem.beginTransaction();
+            Util.arrayCopy(buf, ISO7816.OFFSET_CDATA, cardId, (short) 0, (short) 8);
+            incrementRevision();
+            JCSystem.commitTransaction();
+            return;
+        }
+        if (p1 == (byte) 0xFE) {
+            short len = recv(apdu);
+            if (len != 6) ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+            validateDigits(buf,ISO7816.OFFSET_CDATA,len);
+            JCSystem.beginTransaction();
+            activationCode.update(buf,ISO7816.OFFSET_CDATA,(byte)6);
+            activationReady = true;
+            incrementRevision();
+            JCSystem.commitTransaction();
+            return;
+        }
+        if (p1 == (byte) 0xFF) {
+            byte anyId=0;
+            for(short i=0;i<8;i++) anyId |= cardId[i];
+            if (anyId==0 || infoLen[1]==0 || infoLen[2]==0 || !activationReady || pinCreated)
+                ISOException.throwIt(ISO7816.SW_CONDITIONS_NOT_SATISFIED);
+            JCSystem.beginTransaction();
+            coreLocked = true;
+            lifecycleState = 1; // ISSUED_INACTIVE
+            incrementRevision();
+            JCSystem.commitTransaction();
+            return;
+        }
+        byte f = fieldId(p1);
+        short len = recv(apdu);
+        if (len > fieldMax(f)) ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+        JCSystem.beginTransaction();
+        Util.arrayCopy(buf, ISO7816.OFFSET_CDATA, info, fieldOff(f), len);
+        infoLen[f] = len;
+        incrementRevision();
+        JCSystem.commitTransaction();
+    }
+
+    private void writeInfo(APDU apdu) {
+        if (coreLocked) ISOException.throwIt(ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
+        byte[] buf = apdu.getBuffer();
+        byte f = fieldId(buf[ISO7816.OFFSET_P1]);
+        short len = recv(apdu);
+        if (len > fieldMax(f)) ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+        JCSystem.beginTransaction();
+        Util.arrayCopy(buf, ISO7816.OFFSET_CDATA, info, fieldOff(f), len);
+        infoLen[f] = len;
+        incrementRevision();
+        JCSystem.commitTransaction();
+    }
+
+    private void readInfo(APDU apdu) {
+        byte[] buf = apdu.getBuffer();
+        byte f = fieldId(buf[ISO7816.OFFSET_P1]);
+        short n = infoLen[f];
+        Util.arrayCopy(info, fieldOff(f), buf, (short) 0, n);
+        apdu.setOutgoingAndSend((short) 0, n);
+    }
+
+    private void writeExt(APDU apdu) {
+        if (lifecycleState != 2) ISOException.throwIt(ISO7816.SW_CONDITIONS_NOT_SATISFIED);
+        byte[] buf = apdu.getBuffer();
+        byte f = buf[ISO7816.OFFSET_P1];
+        if (f < 5 || f > 8) ISOException.throwIt(ISO7816.SW_INCORRECT_P1P2);
+        short len = recv(apdu);
+        if (len > extMax(f)) ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+        JCSystem.beginTransaction();
+        if (len==1 && buf[ISO7816.OFFSET_CDATA]==0) len=0;
+        Util.arrayCopy(buf, ISO7816.OFFSET_CDATA, extInfo, extOff(f), len);
+        extInfoLen[f] = len;
+        incrementRevision();
+        JCSystem.commitTransaction();
+    }
+
+    private void readExt(APDU apdu) {
+        byte[] buf = apdu.getBuffer();
+        byte f = buf[ISO7816.OFFSET_P1];
+        if (f < 5 || f > 8) ISOException.throwIt(ISO7816.SW_INCORRECT_P1P2);
+        short n = extInfoLen[f];
+        Util.arrayCopy(extInfo, extOff(f), buf, (short) 0, n);
+        apdu.setOutgoingAndSend((short) 0, n);
+    }
+
+    private void writePhoto(APDU apdu) {
+        byte[] buf = apdu.getBuffer();
+        short offset = Util.getShort(buf, ISO7816.OFFSET_P1);
+        short len = recv(apdu);
+        short end = (short) (offset + len);
+        if (offset < 0 || end < 0 || end > PHOTO_MAX) ISOException.throwIt(ISO7816.SW_WRONG_DATA);
+        JCSystem.beginTransaction();
+        Util.arrayCopy(buf, ISO7816.OFFSET_CDATA, photo, offset, len);
+        if (offset == 0) photoLen = len;          // khối đầu tiên = ảnh mới, bỏ ảnh cũ
+        else if (end > photoLen) photoLen = end;
+        incrementRevision();
+        JCSystem.commitTransaction();
+    }
+
+    private void readPhoto(APDU apdu) {
+        byte[] buf = apdu.getBuffer();
+        short offset = Util.getShort(buf, ISO7816.OFFSET_P1);
+        short le = apdu.setOutgoing();
+        if (offset < 0 || offset >= photoLen) { apdu.setOutgoingLength((short) 0); return; }
+        short n = (short) (photoLen - offset);
+        if (n > le) n = le;
+        apdu.setOutgoingLength(n);
+        apdu.sendBytesLong(photo, offset, n);
+    }
+
+    // ---------- Số dư ----------
+    private void readAmount(APDU apdu) {
+        byte[] buf = apdu.getBuffer();
+        short len = recv(apdu);
+        if (len != 4) ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+        Util.arrayCopy(buf, ISO7816.OFFSET_CDATA, tmp, (short) 0, (short) 4);
+    }
+
+    private void topup(APDU apdu) {
+        readAmount(apdu);
+        short carry = 0;
+        for (short i = 3; i >= 0; i--) {
+            short s = (short) ((balance[i] & 0xFF) + (tmp[i] & 0xFF) + carry);
+            tmp[i] = (byte) s;
+            carry = (short) (s >> 8);
+        }
+        if (carry != 0) ISOException.throwIt(ISO7816.SW_WRONG_DATA); // tràn số
+        JCSystem.beginTransaction();
+        Util.arrayCopy(tmp, (short) 0, balance, (short) 0, (short) 4);
+        incrementRevision();
+        JCSystem.commitTransaction();
+        txAuth[0] = false;                         // dùng hết quyền: giao dịch sau phải nhập lại PIN
+    }
+
+    private void pay(APDU apdu) {
+        readAmount(apdu);
+        for (short i = 0; i < 4; i++) {          // balance >= amount ?
+            short b = (short) (balance[i] & 0xFF), a = (short) (tmp[i] & 0xFF);
+            if (b > a) break;
+            if (b < a) ISOException.throwIt(SW_INSUFFICIENT);
+        }
+        short borrow = 0;
+        for (short i = 3; i >= 0; i--) {
+            short d = (short) ((balance[i] & 0xFF) - (tmp[i] & 0xFF) - borrow);
+            borrow = (short) (d < 0 ? 1 : 0);
+            res[i] = (byte) d;
+        }
+        JCSystem.beginTransaction();
+        Util.arrayCopy(res, (short) 0, balance, (short) 0, (short) 4);
+        incrementRevision();
+        JCSystem.commitTransaction();
+        txAuth[0] = false;                         // dùng hết quyền: giao dịch sau phải nhập lại PIN
+          // arrayCopy là nguyên tử: balance không bao giờ nằm ở trạng thái nửa chừng
+    }
+
+    private void incrementRevision() {
+        for (short i = 3; i >= 0; i--) {
+            short value = (short) ((cardRevision[i] & 0xFF) + 1);
+            cardRevision[i] = (byte) value;
+            if (value <= 0xFF) return;
+        }
+    }
+
+    private void getBalance(APDU apdu) {
+        byte[] buf = apdu.getBuffer();
+        Util.arrayCopy(balance, (short) 0, buf, (short) 0, (short) 4);
+        apdu.setOutgoingAndSend((short) 0, (short) 4);
+    }
+}
