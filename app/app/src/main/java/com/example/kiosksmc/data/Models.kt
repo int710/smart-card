@@ -31,11 +31,24 @@ data class CardOperation(
 }
 
 data class OperationsPage(val content: List<CardOperation>, val page: Int, val totalPages: Int, val totalElements: Long)
+data class TopupOrder(val id: String, val cardId: String, val amount: Long, val paymentStatus: String,
+    val creditStatus: String, val orderUrl: String?) {
+    val label: String get() = when {
+        creditStatus == "CREDITED" -> "Đã nạp vào thẻ"
+        creditStatus in setOf("PROCESSING", "REVIEW") -> "Đang xử lý / cần đối soát tại trạm"
+        paymentStatus == "PAID" -> "Đã thanh toán · chờ nhận tại trạm"
+        paymentStatus == "FAILED" -> "Không thành công / đã hết hạn"
+        else -> "Chờ xác nhận thanh toán"
+    }
+}
 data class AuthSession(val token: String, val expiresAt: Long, val serverUrl: String)
 data class LoginResult(val session: AuthSession, val profile: UserProfile)
 class ApiFailure(val status: Int, override val message: String) : Exception(message)
 
 object ApiJson {
+    fun topup(json: JSONObject) = TopupOrder(json.getString("id"), json.getString("cardId"), json.getLong("amount"),
+        json.getString("paymentStatus"), json.getString("creditStatus"),
+        if (json.isNull("orderUrl")) null else json.optString("orderUrl").takeIf { it.isNotBlank() })
     private fun JSONObject.text(key: String) = if (isNull(key)) "" else optString(key, "")
     private fun JSONObject.optionalText(key: String): String? = text(key).takeIf { it.isNotBlank() }
     private fun JSONObject.optionalLong(key: String): Long? = if (!has(key) || isNull(key)) null else getLong(key)

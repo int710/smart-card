@@ -14,6 +14,7 @@ enum class HistoryFilter(val title: String) { ALL("Tất cả"), MONEY("Biến �
 data class LockerUiState(
     val booting: Boolean = true, val authenticated: Boolean = false,
     val profile: UserProfile? = null, val cards: List<LockerCard> = emptyList(),
+    val topups: List<TopupOrder> = emptyList(), val paymentBusy: Boolean = false, val paymentError: String? = null,
     val selectedCardId: String? = null, val operations: List<CardOperation> = emptyList(),
     val page: Int = 0, val totalPages: Int = 0, val totalOperations: Long = 0,
     val destination: Destination = Destination.HOME, val filter: HistoryFilter = HistoryFilter.MONEY,
@@ -40,6 +41,8 @@ interface LockerActions {
     fun loadMore()
     fun toggleBalance()
     fun changeServer(address: String)
+    fun createTopup(amount: Long, requestKey: String) {}
+    fun refreshTopup(id: String) {}
 }
 
 class LockerViewModel(private val repository: AccountRepository) : ViewModel(), LockerActions {
@@ -48,8 +51,10 @@ class LockerViewModel(private val repository: AccountRepository) : ViewModel(), 
     private var accountJob: Job? = null
     private var historyJob: Job? = null
     private var pollJob: Job? = null
+    private var paymentJob: Job? = null
     private var epoch = 0L
     private var historyEpoch = 0L
+    private var paymentEpoch = 0L
 
     init {
         accountJob = viewModelScope.launch {
@@ -83,6 +88,7 @@ class LockerViewModel(private val repository: AccountRepository) : ViewModel(), 
         accountJob = viewModelScope.launch { updateSnapshot(captured) }
     }
     private suspend fun updateSnapshot(captured: Long) {
+        val paymentVersion = paymentEpoch
         mutable.update { it.copy(refreshing = true, error = null) }
         try {
             val snapshot = repository.snapshot()
@@ -92,7 +98,8 @@ class LockerViewModel(private val repository: AccountRepository) : ViewModel(), 
             val selected = cards.find { it.id == mutable.value.selectedCardId }
                 ?: cards.firstOrNull { it.usable } ?: cards.firstOrNull { it.lifecycle != "REVOKED" } ?: cards.firstOrNull()
             historyJob?.cancel(); val historyVersion = ++historyEpoch
-            mutable.update { it.copy(profile = snapshot.profile, cards = cards, selectedCardId = selected?.id,
+            mutable.update { it.copy(profile = snapshot.profile, cards = cards,
+                topups = if (paymentVersion == paymentEpoch) snapshot.topups else it.topups, selectedCardId = selected?.id,
                 operations = if (it.selectedCardId == selected?.id) it.operations else emptyList(),
                 page = 0, totalPages = 0, totalOperations = 0, loadingMore = false, historyError = null,
                 lastRefreshedAt = System.currentTimeMillis()) }
@@ -133,13 +140,13 @@ class LockerViewModel(private val repository: AccountRepository) : ViewModel(), 
     }
     private fun handleFailure(error: Exception) {
         if (error is ApiFailure && error.status == 401) {
-            epoch++; historyEpoch++; historyJob?.cancel()
+            epoch++; historyEpoch++; historyJob?.cancel(); paymentJob?.cancel()
             mutable.value = LockerUiState(booting = false, serverUrl = repository.serverUrl, loginError = error.userMessage())
         } else mutable.update { it.copy(error = error.userMessage()) }
     }
     override fun logout() {
         if (mutable.value.submitting) return
-        accountJob?.cancel(); historyJob?.cancel(); epoch++; historyEpoch++
+        accountJob?.cancel(); historyJob?.cancel(); paymentJob?.cancel(); epoch++; historyEpoch++
         mutable.value = LockerUiState(booting = false, serverUrl = repository.serverUrl, submitting = true)
         accountJob = viewModelScope.launch {
             try { repository.logout() }
@@ -150,7 +157,7 @@ class LockerViewModel(private val repository: AccountRepository) : ViewModel(), 
     }
     override fun changeServer(address: String) {
         if (mutable.value.submitting) return
-        accountJob?.cancel(); historyJob?.cancel(); val captured = ++epoch; historyEpoch++
+        accountJob?.cancel(); historyJob?.cancel(); paymentJob?.cancel(); val captured = ++epoch; historyEpoch++
         mutable.update { it.copy(submitting = true) }
         accountJob = viewModelScope.launch {
             try {
@@ -163,6 +170,32 @@ class LockerViewModel(private val repository: AccountRepository) : ViewModel(), 
     override fun navigate(destination: Destination) { mutable.update { it.copy(destination = destination) } }
     override fun setFilter(filter: HistoryFilter) { mutable.update { it.copy(filter = filter) } }
     override fun toggleBalance() { mutable.update { it.copy(balanceVisible = !it.balanceVisible) } }
+    override fun createTopup(amount: Long, requestKey: String) {
+        val selected = mutable.value.selectedCard ?: return
+        if (!selected.usable || amount !in 1_000L..5_000_000L) {
+            mutable.update { it.copy(paymentError = "Chọn thẻ đang hoạt động và số tiền từ 1.000 đến 5.000.000đ.") }; return
+        }
+        payment { repository.createTopup(selected.id, amount, requestKey) }
+    }
+    override fun refreshTopup(id: String) { payment { repository.refreshTopup(id) } }
+    private fun payment(block: suspend () -> TopupOrder) {
+        if (!mutable.value.authenticated || mutable.value.paymentBusy) return
+        val captured = epoch
+        paymentEpoch++
+        mutable.update { it.copy(paymentBusy = true, paymentError = null) }
+        paymentJob = viewModelScope.launch {
+            try {
+                val order = block(); ensureActive(); paymentEpoch++
+                if (captured == epoch) mutable.update { it.copy(topups = listOf(order) + it.topups.filterNot { old -> old.id == order.id }) }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (captured == epoch) {
+                    if (e is ApiFailure && e.status == 401) handleFailure(e)
+                    else mutable.update { it.copy(paymentError = e.userMessage() + " Kiểm tra danh sách đơn trước khi tạo đơn mới.") }
+                }
+            } finally { if (captured == epoch) mutable.update { it.copy(paymentBusy = false) } }
+        }
+    }
     fun setForeground(foreground: Boolean) {
         pollJob?.cancel()
         if (foreground) {

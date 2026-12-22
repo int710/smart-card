@@ -75,6 +75,18 @@ class JsonHttpTransport(private val connectTimeout: Int = 12_000, private val re
 }
 
 class LockerApi(private val transport: JsonHttpTransport = JsonHttpTransport()) {
+    fun topups(session: AuthSession): List<TopupOrder> = decode {
+        val array = transport.request(session.serverUrl, "api/user/topups", token = session.token).getJSONArray("orders")
+        List(array.length()) { ApiJson.topup(array.getJSONObject(it)) }
+    }
+    fun createTopup(session: AuthSession, cardId: String, amount: Long, requestKey: String): TopupOrder = decode {
+        ApiJson.topup(transport.request(session.serverUrl, "api/user/topups", "POST", session.token,
+            JSONObject().put("cardId", cardId).put("amount", amount).put("requestKey", requestKey)).getJSONObject("order"))
+    }
+    fun refreshTopup(session: AuthSession, id: String): TopupOrder = decode {
+        val encoded = URLEncoder.encode(id, Charsets.UTF_8.name())
+        ApiJson.topup(transport.request(session.serverUrl, "api/user/topups/$encoded/refresh", "POST", session.token).getJSONObject("order"))
+    }
     fun login(baseUrl: String, username: String, password: String): LoginResult = decode {
         ApiJson.login(transport.request(baseUrl, "api/user/auth/login", "POST", body = JSONObject().put("username", username.trim()).put("password", password)), baseUrl)
     }

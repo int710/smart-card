@@ -93,6 +93,10 @@ class ApiContractTest {
                 request.responseHeaders.add("Location", base + "capture")
                 request.sendResponseHeaders(302, -1); request.close()
             }
+            server.createContext("/api/user/topups") { request ->
+                val bytes = """{"ok":true,"orders":[]}""".toByteArray()
+                request.sendResponseHeaders(200, bytes.size.toLong()); request.responseBody.use { it.write(bytes) }
+            }
             server.createContext("/capture") { request -> redirected = true; request.sendResponseHeaders(200, -1); request.close() }
             val storage = MemoryStorage(AuthSession("token", Instant.parse("2099-01-01T00:00:00Z").toEpochMilli(), base), base)
             runBlocking {
@@ -111,6 +115,35 @@ class ApiContractTest {
         val repository = LockerRepository(storage, defaultServer = "", allowHttp = false, clock = { 11 })
         assertFalse(repository.restore())
         assertNull(storage.saved)
+    }
+
+    @Test fun paymentApisUseOwnerSessionAndReuseRequestKeyWithoutPretendingChipWasCredited() {
+        withServer { server, base ->
+            val requests = mutableListOf<String>()
+            val order = """{"id":"261223_order","cardId":"KOS1","amount":100000,"paymentStatus":"PAID","creditStatus":"WAITING","orderUrl":null}"""
+            server.createContext("/api/user/topups") { request ->
+                assertEquals("Bearer session", request.requestHeaders.getFirst("Authorization"))
+                requests += request.requestMethod + " " + request.requestURI.path
+                val response = if (request.requestMethod == "GET") """{"ok":true,"orders":[$order]}""" else {
+                    if (request.requestURI.path == "/api/user/topups") {
+                        val body = JSONObject(request.requestBody.bufferedReader().readText())
+                        assertEquals("KOS1", body.getString("cardId")); assertEquals(100000L, body.getLong("amount"))
+                        assertEquals("same-request-key", body.getString("requestKey"))
+                        assertFalse(body.has("pin"))
+                    }
+                    """{"ok":true,"order":$order}"""
+                }
+                val bytes = response.toByteArray()
+                request.sendResponseHeaders(200, bytes.size.toLong()); request.responseBody.use { it.write(bytes) }
+            }
+            val api = LockerApi(); val session = AuthSession("session", Long.MAX_VALUE, base)
+            val created = api.createTopup(session, "KOS1", 100000L, "same-request-key")
+            assertEquals("Đã thanh toán · chờ nhận tại trạm", created.label)
+            assertNull(created.orderUrl)
+            assertEquals(created, api.topups(session).single())
+            assertEquals(created, api.refreshTopup(session, created.id))
+            assertEquals(listOf("POST /api/user/topups", "GET /api/user/topups", "POST /api/user/topups/261223_order/refresh"), requests)
+        }
     }
 
     private fun withServer(block: (HttpServer, String) -> Unit) {

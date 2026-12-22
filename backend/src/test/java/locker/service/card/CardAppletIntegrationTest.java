@@ -34,6 +34,13 @@ class CardAppletIntegrationTest {
         service.connect(new SmartCardService.Ctx(),null);service.createPin(new SmartCardService.Ctx(),"1234","123456");
     }
     static String jpeg() throws Exception {var out=new java.io.ByteArrayOutputStream();ImageIO.write(new BufferedImage(128,128,BufferedImage.TYPE_INT_RGB),"JPEG",out);return Base64.getEncoder().encodeToString(out.toByteArray());}
+    @Test void paymentTopupWritesRealAppletAndPreservesPaymentReferenceInJournal() {
+        clearInvocations(archive);
+        var result=service.topupFromPayment(new SmartCardService.Ctx(),100000,"1234","ZALOPAY:261223_demo");
+        assertEquals(100000L,result.get("balance"));
+        verify(archive).beginOperation(eq(id),eq("TOPUP"),eq(100000L),eq(0L),anyLong(),eq("ZALOPAY:261223_demo"),isNull());
+        verify(archive).completeOperation(any(),eq(100000L),anyLong());
+    }
     @Test void issueActivatePhotoContactsPinAndRsaWalletWorkTogether() throws Exception {
         String image=jpeg();var ctx=new SmartCardService.Ctx();
         var result=service.updatePhoto(ctx,Map.of("pin","1234","anh",image));

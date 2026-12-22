@@ -103,7 +103,7 @@ fun LockerApp(state: LockerUiState, actions: LockerActions) {
     if (help) AlertDialog(onDismissRequest = { help = false }, icon = { Glyph(R.drawable.ic_shield) }, title = { Text("Thẻ là trung tâm") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("Ứng dụng giúp bạn theo dõi thẻ, số dư đã đồng bộ và lịch sử giao dịch bằng tài khoản được quản trị viên cấp.")
-            Text("Để nạp tiền, thanh toán, đổi PIN, ảnh hoặc thông tin trên thẻ: mang thẻ đến trạm, quẹt thẻ và xác minh PIN theo yêu cầu.")
+            Text("Bạn có thể thanh toán nạp tiền qua ZaloPay trên app. Sau đó mang đúng thẻ đến trạm và xác minh PIN để nhận tiền vào chip. Đổi PIN, ảnh hoặc thông tin thẻ thực hiện tại trạm.")
             Text("Mật khẩu đăng nhập ứng dụng khác với PIN thẻ. App không yêu cầu nhập PIN và không lưu khóa mật mã của thẻ.")
             Text("Nếu mất thẻ hoặc thẻ bị khóa, liên hệ quản trị viên tại trạm.")
         }
@@ -155,6 +155,7 @@ private fun HomeScreen(state: LockerUiState, actions: LockerActions, help: () ->
             state.selectedCard?.let { card ->
                 item { WalletCard(card, state.balanceVisible, actions::toggleBalance, { details(card) }) }
                 item { SyncNote(card) }
+                item { TopupPanel(state, actions) }
             }
             item { Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 QuickAction("Thẻ của tôi", R.drawable.ic_cards, Modifier.weight(1f)) { actions.navigate(Destination.CARDS) }

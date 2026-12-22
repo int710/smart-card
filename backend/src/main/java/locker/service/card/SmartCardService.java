@@ -498,13 +498,18 @@ public class SmartCardService {
     }
 
     public synchronized Map<String, Object> topup(Ctx ctx, Object amount, Object pin) {
+        return topupFromPayment(ctx, amount, pin, null);
+    }
+
+    /** Payment reference is persisted with the existing card journal before any money APDU is sent. */
+    public synchronized Map<String, Object> topupFromPayment(Ctx ctx, Object amount, Object pin, String reference) {
         byte[] amountData = amountBytes(amount);
         verifyPin(ctx, pin);
         long amountValue = Integer.toUnsignedLong(ByteBuffer.wrap(amountData).getInt());
         long beforeBalance = readBalance(ctx);
         long expectedBalance = Math.addExact(beforeBalance, amountValue);
         mutate(ctx, "Nạp tiền", 0x20, 0, 0, amountData,
-                "TOPUP", amountValue, beforeBalance, expectedBalance, null);
+                "TOPUP", amountValue, beforeBalance, expectedBalance, reference);
         return m("balance", readBalance(ctx));
     }
 

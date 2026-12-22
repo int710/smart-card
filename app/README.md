@@ -22,6 +22,8 @@ Nút bánh răng ở màn hình đăng nhập, hoặc **Cá nhân → Kết nố
 
 ## Chức năng
 
+Đã bổ sung nạp qua ZaloPay: tạo đơn trên trang chủ → mở cổng thanh toán bằng trình duyệt → kiểm tra trạng thái → nhận tiền vào chip tại trạm bằng đúng thẻ/PIN. Xem [hướng dẫn cấu hình và báo cáo](../docs/ZALOPAY_REPORT.md). Khoản đã thanh toán chờ nhận tách riêng khỏi số dư chip; app không yêu cầu PIN.
+
 | Màn hình | Hành vi |
 | --- | --- |
 | Đăng nhập | Tài khoản/mật khẩu, ẩn/hiện mật khẩu, tùy chọn ghi nhớ phiên, cấu hình máy chủ |
@@ -38,12 +40,15 @@ GET  /api/user/me
 GET  /api/user/cards
 GET  /api/user/cards/{cardId}/operations?page=0&size=20
 POST /api/user/auth/logout
+GET  /api/user/topups
+POST /api/user/topups
+POST /api/user/topups/{id}/refresh
 ```
 
 ### Ranh giới với smart card
 
 - **Chip vẫn là dữ liệu chính.** App hiển thị bản sao đã đồng bộ trong hệ thống, không khẳng định số dư trực tiếp từ chip. Nút làm mới tải lại API, không gọi máy đọc PC/SC.
-- Nạp tiền, thanh toán, cập nhật thông tin/ảnh, đổi hoặc đặt lại PIN thực hiện qua luồng trạm và xác minh thẻ/PIN theo nghiệp vụ hiện có. App không lưu PIN, ảnh chip hay khóa AES/RSA, không gọi API đột biến thẻ của máy trạm.
+- App tạo đơn nạp ZaloPay từ xa; bước ghi tiền vào chip, thanh toán bằng số dư chip, cập nhật thông tin/ảnh, đổi hoặc đặt lại PIN thực hiện qua luồng trạm và xác minh thẻ/PIN. App không lưu PIN, ảnh chip hay khóa AES/RSA, không gọi API đột biến thẻ của máy trạm.
 - Trạng thái thẻ trên app là trạng thái quản trị do API trả về. API hiện không trả số lần nhập sai PIN hoặc trạng thái PIN khóa trực tiếp từ chip; app hướng dẫn kiểm tra tại trạm, không suy đoán từ trạng thái `ACTIVE`.
 - Hồ sơ tài khoản và dữ liệu cá nhân trên thẻ hiển thị ở hai phần riêng. Không hiển thị mã người dùng trên hình thẻ. Mã thẻ `KOS…` được giữ nguyên từ backend; app không tự tạo mã.
 - Số dư chưa đồng bộ hiển thị “Chưa đồng bộ”, không tự chuyển thành 0. Thu/chi chỉ tính giao dịch tài chính `SUCCEEDED`; `PENDING`, `FAILED`, `UNKNOWN` không được tính là tiền đã vào/ra thành công.

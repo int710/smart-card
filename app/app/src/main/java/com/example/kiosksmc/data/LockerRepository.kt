@@ -9,7 +9,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.NonCancellable
 
-data class AccountSnapshot(val profile: UserProfile, val cards: List<LockerCard>)
+data class AccountSnapshot(val profile: UserProfile, val cards: List<LockerCard>, val topups: List<TopupOrder> = emptyList())
 
 interface AccountRepository {
     val serverUrl: String
@@ -19,6 +19,8 @@ interface AccountRepository {
     suspend fun operations(cardId: String, page: Int): OperationsPage
     suspend fun logout()
     suspend fun changeServer(address: String)
+    suspend fun createTopup(cardId: String, amount: Long, requestKey: String): TopupOrder = throw UnsupportedOperationException()
+    suspend fun refreshTopup(id: String): TopupOrder = throw UnsupportedOperationException()
 }
 
 class LockerRepository(
@@ -63,8 +65,11 @@ class LockerRepository(
     override suspend fun snapshot(): AccountSnapshot = coroutineScope {
         val profile = async { authenticated(api::profile) }
         val cards = async { authenticated(api::cards) }
-        AccountSnapshot(profile.await(), cards.await())
+        val topups = async { authenticated(api::topups) }
+        AccountSnapshot(profile.await(), cards.await(), topups.await())
     }
+    override suspend fun createTopup(cardId: String, amount: Long, requestKey: String) = authenticated { api.createTopup(it, cardId, amount, requestKey) }
+    override suspend fun refreshTopup(id: String) = authenticated { api.refreshTopup(it, id) }
     override suspend fun operations(cardId: String, page: Int) = authenticated { api.operations(it, cardId, page) }
     override suspend fun logout() {
         val captured = session

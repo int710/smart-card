@@ -1,5 +1,7 @@
 # Smart Locker – PostgreSQL, Spring Data JPA and PC/SC
 
+ZaloPay top-up integration: see [setup, API, reconciliation and test report](../docs/ZALOPAY_REPORT.md). V10 adds payment orders; confirmed payments await a PIN-authorized PC/SC credit to the original card.
+
 The applet remains authoritative for card ID, PIN, profile, photo and balance. PostgreSQL stores the latest card snapshot, append-only snapshots when archived values change, card-operation records for reconciliation, locker configuration and the complete rental history. PIN values are never stored. A card mutation is journaled before its APDU is sent; its applet revision counter lets the backend resolve an interrupted operation after reconnecting.
 
 ## Database setup
@@ -63,7 +65,7 @@ Configure reader behavior with `locker.pcsc.aid`, `locker.pcsc.cla`, `locker.pcs
 - The PC/SC connection is one active card at a time per backend process; this is separate from how many cards can be archived in PostgreSQL.
 - A card can have up to two open locker rentals at once. This limit is enforced by the backend; the applet does not need to change.
 - Card fields and balance remain controlled by the applet. PostgreSQL is an archive and operational ledger, not the source of truth for card funds.
-- The applet demo does not encrypt data or provide cryptographic authentication beyond PIN validation.
+- See USER_CARD_FLOW.md and the applet source for the current card protocol; older protocol descriptions in historical audit sections may no longer match the current applet.
 
 ## API coverage audit
 

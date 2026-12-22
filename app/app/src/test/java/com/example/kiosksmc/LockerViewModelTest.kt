@@ -22,6 +22,8 @@ class LockerViewModelTest {
         var expired = false
         var operationDelay = 0L
         var loggedOut = false
+        var topupCalls = 0
+        var topupDelay = 0L
         override suspend fun restore() = true
         override suspend fun login(username: String, password: String, remember: Boolean) = profile
         override suspend fun snapshot(): AccountSnapshot {
@@ -37,6 +39,10 @@ class LockerViewModelTest {
         }
         override suspend fun logout() { loggedOut = true }
         override suspend fun changeServer(address: String) { }
+        override suspend fun createTopup(cardId: String, amount: Long, requestKey: String): TopupOrder {
+            topupCalls++; delay(topupDelay)
+            return TopupOrder(requestKey, cardId, amount, "PAID", "WAITING", null)
+        }
     }
 
     @Test fun keepsArchivedCardsAndLoadsMoreEvenWhenFilterInitiallyEmpty() = runTest(dispatcher) {
@@ -48,6 +54,26 @@ class LockerViewModelTest {
         model.loadMore(); advanceUntilIdle()
         assertEquals(2, model.state.value.operations.size)
         assertEquals("KOS001-2", model.state.value.visibleOperations.single().id)
+    }
+
+    @Test fun duplicatePaymentClickCreatesOneOrderAndLeavesChipBalanceUnchanged() = runTest(dispatcher) {
+        val repo = FakeRepository(); val model = LockerViewModel(repo); advanceUntilIdle()
+        repo.topupDelay = 1000
+        model.createTopup(100000, "same"); model.createTopup(100000, "same")
+        advanceUntilIdle()
+        assertEquals(1, repo.topupCalls)
+        assertEquals(123000L, model.state.value.selectedCard?.balance)
+        assertEquals("WAITING", model.state.value.topups.single().creditStatus)
+        assertFalse(model.state.value.paymentBusy)
+    }
+
+    @Test fun logoutCancelsPaymentAndClearsPendingOrders() = runTest(dispatcher) {
+        val repo = FakeRepository(); val model = LockerViewModel(repo); advanceUntilIdle()
+        repo.topupDelay = 2000
+        model.createTopup(100000, "pending"); runCurrent(); model.logout(); advanceUntilIdle()
+        assertFalse(model.state.value.authenticated)
+        assertTrue(model.state.value.topups.isEmpty())
+        assertFalse(model.state.value.paymentBusy)
     }
 
     @Test fun cardSwitchDiscardsPreviousCardsDelayedHistory() = runTest(dispatcher) {

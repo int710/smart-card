@@ -6,6 +6,7 @@ import AdminIcon from "./AdminIcon";
 import AdminOverview from "./AdminOverview";
 import AdminProfilesPanel from "./AdminProfilesPanel";
 import AdminSystemPanel from "./AdminSystemPanel";
+import AdminTopups from "./AdminTopups";
 import VirtualCardAdminPanel from "./VirtualCardAdminPanel";
 import "../admin.css";
 
@@ -18,6 +19,7 @@ const sections = [
   ["cards", "Lưu trữ thẻ", "card", "Tra cứu hồ sơ, số dư và lịch sử giao dịch thẻ."],
   ["virtual-cards", "Cấp phát thẻ", "shield", "Cấp thẻ xuống applet cho hồ sơ người dùng đã có tài khoản."],
   ["operations", "Mô phỏng hệ thống", "clock", "Điều khiển đồng hồ mô phỏng và đặt lại trạng thái tủ."],
+  ["topups", "Nạp ZaloPay", "history", "Tra cứu thanh toán và trạng thái nhận tiền vào thẻ."],
 ];
 
 function dateTime(value) {
@@ -400,6 +402,7 @@ export default function AdminPage() {
           {loading && !summary ? <div className="admin-box admin-empty" role="status"><span className="admin-spinner" />Đang tải dữ liệu hệ thống…</div> : <>
             {section === "overview" && <AdminOverview summary={summary} lockers={lockers} onNavigate={navigate} />}
             {section === "operations" && <AdminSystemPanel csrf={csrf} refreshKey={reload} onNotice={msg => { setError(""); setNotice(msg); }} onError={msg => { setNotice(""); setError(msg); }} />}
+            {section === "topups" && <AdminTopups csrf={csrf} refreshKey={reload} onError={msg => { setNotice(""); setError(msg); }} />}
             {section === "users" && <AdminProfilesPanel csrf={csrf} refreshKey={reload} onNotice={msg => { setError(""); setNotice(msg); }} onError={msg => { setNotice(""); setError(msg); }} onIssue={code => { setIssueProfile(code); navigate("virtual-cards"); }} />}
             {section === "virtual-cards" && (
               <VirtualCardAdminPanel

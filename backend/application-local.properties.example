@@ -2,4 +2,12 @@
 spring.datasource.url=jdbc:postgresql://localhost:5432/smart_locker
 spring.datasource.username=postgres
 spring.datasource.password=REPLACE_WITH_POSTGRES_PASSWORD
-locker.admin.password-file=REPLACE_WITH_ADMIN_PASSWORD
+locker.admin.password=REPLACE_WITH_ADMIN_PASSWORD
+
+# ZaloPay sandbox: use your own merchant credentials; never commit the real local file.
+locker.zalopay.app-id=
+locker.zalopay.key1=
+locker.zalopay.key2=
+locker.zalopay.base-url=https://sb-openapi.zalopay.vn/v2
+locker.zalopay.callback-url=https://YOUR_PUBLIC_BACKEND/api/payments/zalopay/callback
+locker.zalopay.return-url=https://YOUR_PUBLIC_BACKEND/payments/zalopay/return

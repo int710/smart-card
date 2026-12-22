@@ -15,9 +15,9 @@ if (!HTMLDialogElement.prototype.showModal) HTMLDialogElement.prototype.showModa
 if (!HTMLDialogElement.prototype.close) HTMLDialogElement.prototype.close=function(){ this.removeAttribute("open"); };
 const { default:React, act, StrictMode, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");
-const built=await build({stdin:{contents:'export {default as PinPad} from "../src/components/PinPad.jsx"; export {default as ModalShell} from "../src/components/ModalShell.jsx"; export {default as CardPinModal} from "../src/components/CardPinModal.jsx"; export {default as useLockerData} from "../src/hooks/useLockerData.js"; export {api} from "../src/lib/api.js"; export {default as CardPinStatus} from "../src/components/CardPinStatus.jsx"; export {default as LockerGrid} from "../src/components/LockerGrid.jsx"; export {default as LockerTransfer} from "../src/components/LockerTransfer.jsx"; export {default as LockerModal} from "../src/components/LockerModal.jsx"; export {default as CardVisual} from "../src/components/CardVisual.jsx"; export {QueryClient,QueryClientProvider} from "@tanstack/react-query";',resolveDir:path.dirname(fileURLToPath(import.meta.url)),loader:"jsx"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic"});
+const built=await build({stdin:{contents:'export {default as ZaloPayClaims} from "../src/components/ZaloPayClaims.jsx"; export {default as PinPad} from "../src/components/PinPad.jsx"; export {default as ModalShell} from "../src/components/ModalShell.jsx"; export {default as CardPinModal} from "../src/components/CardPinModal.jsx"; export {default as useLockerData} from "../src/hooks/useLockerData.js"; export {api} from "../src/lib/api.js"; export {default as CardPinStatus} from "../src/components/CardPinStatus.jsx"; export {default as LockerGrid} from "../src/components/LockerGrid.jsx"; export {default as LockerTransfer} from "../src/components/LockerTransfer.jsx"; export {default as LockerModal} from "../src/components/LockerModal.jsx"; export {default as CardVisual} from "../src/components/CardVisual.jsx"; export {QueryClient,QueryClientProvider} from "@tanstack/react-query";',resolveDir:path.dirname(fileURLToPath(import.meta.url)),loader:"jsx"},bundle:true,platform:"node",format:"cjs",packages:"external",write:false,jsx:"automatic"});
 const mod=new Module(fileURLToPath(import.meta.url));mod.filename=fileURLToPath(import.meta.url);mod.paths=Module._nodeModulePaths(path.dirname(mod.filename));mod._compile(built.outputFiles[0].text,mod.filename);
-const {PinPad,ModalShell,CardPinModal,useLockerData,api,CardPinStatus,LockerGrid,LockerTransfer,LockerModal,CardVisual,QueryClient,QueryClientProvider}=mod.exports;
+const {ZaloPayClaims,PinPad,ModalShell,CardPinModal,useLockerData,api,CardPinStatus,LockerGrid,LockerTransfer,LockerModal,CardVisual,QueryClient,QueryClientProvider}=mod.exports;
 const h=React.createElement;
 let root,client;
 beforeEach(()=>{ document.body.innerHTML='<div id="root"></div>';root=createRoot(document.getElementById("root"));client=new QueryClient({defaultOptions:{queries:{retry:false,gcTime:0}}}); });
@@ -114,4 +114,27 @@ test("animation is absent until a successful transaction result exists",async()=
 test("card keeps its identifier and removes the redundant VND label and user code",async()=>{
   await mount(h(CardVisual,{card:{connected:true,card:{id:"KOS2612110000001"},pin:{validated:false},profile:{maND:"USER-SHOULD-NOT-SHOW"}},pinStatus:["Chưa xác minh","amber"]}));
   assert.match(document.querySelector(".cardvis-number").textContent,/KOS2/);assert.doesNotMatch(document.querySelector(".cardvis-balance").textContent,/VND/);assert.doesNotMatch(document.body.textContent,/USER-SHOULD-NOT-SHOW/);
+});
+
+test("ZaloPay claims bind the PIN request to the selected card and clear after one claim",async()=>{
+  const calls=[];
+  const locker={card:{connected:true,card:{id:"CARD-A"}},showToast:()=>{},
+    requestPin:async options=>{assert.equal(options.cardId,"CARD-A");await options.onConfirm("1234");return true;},
+    api:async(method,url,body)=>{calls.push({method,url,body});return url.endsWith("pending")?{orders:[{id:"order-1",amount:100000,creditStatus:"WAITING"}]}:{balance:150000};}};
+  await mount(h(ZaloPayClaims,{locker}));await click("Kiểm tra khoản chờ nạp");
+  await click("Nhận vào thẻ · xác nhận PIN");
+  assert.equal(calls.length,2);assert.equal(calls[1].url,"/api/wallet/zalopay/order-1/claim");
+  assert.deepEqual(calls[1].body,{cardId:"CARD-A",pin:"1234"});
+  assert.doesNotMatch(document.body.textContent,/order-1/);
+});
+
+test("ZaloPay review orders have no claim button and changing cards clears financial data",async()=>{
+  const locker={card:{connected:true,card:{id:"CARD-A"}},showToast:()=>{},
+    requestPin:async options=>{await options.onConfirm("1234");return true;},
+    api:async()=>({orders:[{id:"needs-review",amount:100000,creditStatus:"REVIEW"}]})};
+  await mount(h(ZaloPayClaims,{locker}));await click("Kiểm tra khoản chờ nạp");
+  assert.match(document.body.textContent,/needs-review/);
+  assert.equal([...document.querySelectorAll("button")].some(b=>b.textContent.includes("Nhận vào thẻ")),false);
+  await mount(h(ZaloPayClaims,{locker:{...locker,card:{connected:true,card:{id:"CARD-B"}}}}));
+  assert.doesNotMatch(document.body.textContent,/needs-review/);
 });
