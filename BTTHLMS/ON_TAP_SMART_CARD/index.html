@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102d32">
+  <title>Thẻ thông minh · Phòng ôn tập</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="bank.js"></script>
+  <script defer src="core.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#content">Đến nội dung</a>
+  <div class="layout">
+    <aside class="sidebar" aria-label="Điều hướng ôn tập">
+      <a class="brand" href="#home"><span class="chip" aria-hidden="true">▦</span><span>SMART CARD<small>Phòng ôn tập</small></span></a>
+      <div class="sidebar-caption">HỌC CHẮC TỪ GỐC</div>
+      <nav id="navigation"></nav>
+      <div class="sidebar-note"><span class="live-dot"></span> Học theo tài liệu gốc<small>14 PDF · 197 trang<br>Giải thích và nguồn ở từng câu.</small></div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar"><span>KHÔNG GIAN TỰ HỌC <b>/</b> SMART CARD</span><a href="#library" class="source-pill">↗ Tài liệu gốc</a></header>
+      <main id="content" tabindex="-1"></main>
+      <footer>Ôn theo PDF đã cung cấp · Số trang tính cả bìa · Tiến độ lưu trên trình duyệt này</footer>
+    </div>
+  </div>
+  <div id="notice" role="status" aria-live="polite"></div>
+  <dialog id="confirm-dialog" aria-labelledby="dialog-title"><form method="dialog"><h2 id="dialog-title">Xác nhận</h2><p id="dialog-message"></p><div class="button-row"><button value="cancel" class="btn secondary">Quay lại</button><button id="dialog-ok" value="confirm" class="btn">Tiếp tục</button></div></form></dialog>
+  <noscript>Vui lòng bật JavaScript để làm bài. Các tài liệu PDF nằm trong thư mục tai-lieu.</noscript>
+</body>
+</html>
