@@ -1,0 +1,32 @@
+@startuml
+!include style.iuml
+top to bottom direction
+state "BLANK" as B
+state "ĐÃ CẤP PHÁT" as I {
+ state "CHỜ ĐỔI PIN" as P
+ state "ACTIVE" as A
+ state H <<history>>
+ [*] --> P
+ H --> P
+ P --> A : Đổi PIN mặc định
+}
+state "LOCKED" as L
+state "REVOKED" as R
+[*] --> B
+B --> I : Cấp phát
+I --> L : Khóa
+L --> H : Mở khóa
+I --> R : Thu hồi
+L --> R : Thu hồi
+R --> H : Khôi phục\n[hợp lệ]
+L --> P : Reset PIN
+I --> P : Reset PIN
+note bottom of L
+H ánh xạ resumeState.
+Khóa PIN là OwnerPIN riêng.
+end note
+note bottom of R
+Thẻ không đọc được:
+chỉ server đánh dấu thu hồi.
+end note
+@enduml

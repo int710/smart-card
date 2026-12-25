@@ -1,0 +1,31 @@
+@startuml
+!include style.iuml
+!pragma layout smetana
+start
+:Nhận thao tác và nhận diện đúng thẻ;
+if (Thuê ngăn mới?) then (Có)
+ :Ngăn trống, số lượt mở < 2;\ngiữ PAYMENT_PENDING;
+ :Xác minh PIN; chuẩn bị phí giờ đầu;
+else (Trả ngăn)
+ :Đúng thẻ mở lượt thuê;\ntính giờ và phí còn thiếu;
+ :Xác minh PIN;\ngiữ RETRIEVAL_PENDING;
+endif
+if (Còn khoản phải thu?) then (Có)
+ :Proof RSA và PAY trên chip;
+ if (Kết quả xác định?) then (Có)
+  if (Thành công?) then (Có)
+   :Ghi nhận số đã trả;
+  else (Không)
+   :Hủy giữ chỗ / về ACTIVE;
+   stop
+  endif
+ else (Chưa rõ)
+  :Giữ trạng thái chờ đối soát;\nkhông tự thu thêm;
+  stop
+ endif
+else (Không)
+ :Không gửi PAY bằng 0;
+endif
+:ACTIVE khi thuê;\nCOMPLETED khi trả;\nphản hồi giao diện;
+stop
+@enduml

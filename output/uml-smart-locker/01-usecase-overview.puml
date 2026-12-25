@@ -1,0 +1,26 @@
+@startuml
+!include style.iuml
+!pragma layout smetana
+left to right direction
+actor "Chủ thẻ" as User
+actor "Quản trị viên" as Admin
+actor "ZaloPay\nsandbox" as ZP <<dịch vụ ngoài>>
+rectangle "Hệ thống Smart Locker\nBao gồm applet và phần mềm hỗ trợ" {
+  usecase "Sử dụng thẻ\ntại trạm" as U1
+  usecase "Thuê và trả tủ" as U2
+  usecase "Tra cứu trên\nAndroid / web" as U3
+  usecase "Nạp tiền online\nvà nhận vào thẻ" as U4
+  usecase "Cấp phát và\nquản lý vòng đời" as U5
+  usecase "Cấu hình và\ntheo dõi vận hành" as U6
+}
+User -- U1
+User -- U2
+User -- U3
+User -- U4
+Admin -- U5
+Admin -- U6
+ZP -- U4
+U1 -[hidden]down- U2
+U2 -[hidden]down- U3
+U5 -[hidden]down- U6
+@enduml

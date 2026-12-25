@@ -1,0 +1,31 @@
+@startuml
+!include style.iuml
+!pragma layout smetana
+hide footbox
+participant "Host" as H
+participant "Applet" as C
+database "PostgreSQL" as D
+note over H : Đã kiểm tra amount và đầu vào PIN
+ref over H,C
+VERIFY PIN; đọc số dư / revision;
+PROOF(op, amount, nonce) và verify.
+Dừng tương tác nếu PIN / proof sai.
+end ref
+ H -> D : Lưu PENDING
+ H -> C : TOPUP / PAY(amount)
+ activate C
+ C -> C : So intent / tiền / revision;\ncommit nếu hợp lệ
+ C --> H : SW [nếu nhận được]
+ deactivate C
+ opt Có phản hồi thành công
+  H -> C : Đọc revision / số dư mới
+  C --> H : Revision / số dư
+ end
+ alt Phản hồi và revision phù hợp
+  H -> D : SUCCEEDED; đồng bộ
+ else Status lỗi xác định
+  H -> D : FAILED
+ else Mất phản hồi / revision bất thường
+  H -> D : UNKNOWN
+ end
+@enduml

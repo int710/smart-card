@@ -1,22 +1,24 @@
 # Hồ sơ tài khoản và dữ liệu smart card
 
+Cấu trúc source/build cập nhật 24/12/2026: [kiến trúc](../docs/ARCHITECTURE.md). Build toàn bộ bằng `./scripts/verify.ps1 -Database -Android -Package -CardKit C:/JavaCardKit` tại root; applet là module Maven riêng, web được đóng gói từ `frontend/dist`.
+
 ## Quy tắc dữ liệu
 
 - Hồ sơ liên kết tài khoản trong `user_profiles`/`user_accounts` là riêng: dùng cấp phát, đăng nhập, liên kết quyền sở hữu. Không tự đổi hồ sơ này khi chủ thẻ sửa dữ liệu chip.
 - Smart card là nguồn chính cho thông tin đang có trên thẻ, PIN và số dư. SQL giữ bản đồng bộ, nhật ký thao tác và lịch sử thuê; không thể dùng SQL thay cho xác minh PIN hay ghi chip.
 - Cố định sau cấp phát: mã KOS/ID chip, mã hồ sơ trên thẻ, họ tên, ngày sinh và liên kết chủ sở hữu. Ảnh cập nhật riêng sau quét thẻ + PIN, JPEG tối đa4096 byte và lưu AES trên chip.
-- Được sửa: quê quán `quequan` (64 byte UTF-8), điện thoại `phone` (32 byte), email `email` (64 byte).
+- Được sửa: quê quán `quequan` (64 byte UTF-8), điện thoại `phone` (để trống hoặc đúng 10 chữ số), email `email` (64 byte).
 - Không dùng địa chỉ liên hệ/tạm trú và liên hệ khẩn cấp. Frontend/API/applet mới không cung cấp các field này. Các cột SQL cũ được giữ để bảo toàn dữ liệu lịch sử, không được đọc/ghi bởi luồng hiện hành.
 
-## Cấp phát
+## Tài khoản tự sinh và cấp phát (bản hiện tại)
 
-1. Admin tạo hồ sơ, sau đó tạo tài khoản; mật khẩu tài khoản độc lập với PIN thẻ.
-2. Đặt thẻ trắng có applet giao thức 4 (AES/RSA/ảnh) vào PC/SC; chọn hồ sơ và cấp thẻ.
-3. Backend ghi ID, mã hồ sơ, họ tên, ngày sinh, quê quán và điện thoại/email ban đầu lên chip, cấp khóa quản trị và mã kích hoạt, rồi khóa định danh.
-4. Chủ thẻ nhập mã kích hoạt để tự tạo PIN. Giao dịch/cập nhật về sau cần đúng thẻ và PIN.
-5. Cấp phát gián đoạn chỉ tiếp tục với đúng hồ sơ và ID đang cấp; không ghi đè lên thẻ khác.
-
-Mã KOS = KOS + yyMMdd theo Asia/Ho_Chi_Minh + 7 chữ số thứ tự. PostgreSQL cấp số nguyên tử và lưu reservation không tái sử dụng, giữ unique card_id/chip_id. Không tách thành hai database cấp mã độc lập hoặc reset ledger. Mỗi ngày tối đa 9.999.999 mã, năm cấp 2000–2099. ID nén 8 byte được đối chiếu liên kết SQL để giữ tương thích thẻ hex cũ.
+1. Admin tạo hồ sơ qua POST `/api/admin/profiles`; backend tạo hồ sơ và tài khoản trong cùng transaction. Response có `profile` và `credentials` gồm `username`, `temporaryPassword`. Không có form nhập tài khoản thủ công.
+2. Username là mã hồ sơ chuyển chữ thường; mật khẩu tạm ngẫu nhiên riêng, chỉ trả khi tạo. SQL chỉ lưu hash. Hồ sơ cũ chưa có tài khoản dùng POST `/api/admin/profiles/{code}/account` với body trống để sinh tự động.
+3. Login trả `profile.passwordChangeRequired=true` cho tài khoản mới. GET `/api/user/me` và logout vẫn dùng được; các API nghiệp vụ gọi authenticate sẽ trả 403 cho đến khi đổi mật khẩu.
+4. POST `/api/user/auth/change-password` dùng Bearer token, body `currentPassword`, `newPassword`. Mật khẩu mới 10–128 ký tự và khác mật khẩu cũ. Đổi thành công xóa mọi token cũ, trả phiên mới cùng profile không còn yêu cầu đổi. Android và web có màn hình bắt buộc; khôi phục phiên chưa đổi vẫn bị chặn.
+5. Migration V13 giữ `password_change_required=false` cho tài khoản đã có trước nâng cấp, không tự đổi mật khẩu cũ.
+6. Đặt thẻ trắng applet v5 vào PC/SC, chọn hồ sơ có tài khoản và cấp thẻ. Backend cấp ID `KIOSK` + `yyyyMMdd` + 7 chữ số thứ tự toàn hệ thống; người dùng nhận PIN mặc định ngẫu nhiên 6 chữ số và bắt buộc đổi PIN 4–8 chữ số tại kiosk trước khi sử dụng.
+7. Mật khẩu đăng nhập và PIN thẻ là hai thông tin độc lập. Cấp phát gián đoạn chỉ tiếp tục với đúng hồ sơ/ID/chip đang cấp. Xem [hướng dẫn A–Z](../docs/HUONG_DAN_SU_DUNG_A_Z.md) và [applet v5](../docs/APPLET_V5.md).
 
 ## Cập nhật tại trạm
 
@@ -35,7 +37,7 @@ Chữ ký hồ sơ cấp phát dùng quê quán tại lúc phát hành (`issued_
 
 ## Applet / JCIDE
 
-- Source chính: `jcide-applet/LockerCardApplet.java`.
+- Source chính: `jcide-applet/src/main/java/locker/LockerCardApplet.java`.
 - Build: `./jcide-applet/build.ps1`; CAP: `jcide-applet/build/locker/javacard/locker.cap`.
 - SDK mặc định C:/JavaCardKit; Java Card 2.2.2. Package AID F0010203040506, applet AID F001020304050600.
 - Giao thức mới trả 0400 qua INS 0D. INS 16 payload: ba byte độ dài quê quán/điện thoại/email rồi nội dung UTF-8 theo đúng thứ tự, không thêm PIN vào payload. Xác minh PIN bằng INS 02 trước đó.

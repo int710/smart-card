@@ -1,0 +1,33 @@
+@startuml
+!include style.iuml
+!pragma layout smetana
+top to bottom direction
+node "Máy trạm / máy phát triển" as PC {
+ node "Trình duyệt" as B {
+  artifact "Web kiosk / admin" as W
+ }
+ node "JVM" as JVM {
+  artifact "Backend JAR" as J
+ }
+ database "PostgreSQL" as D
+}
+node "Đầu đọc / PCSC Interface" as R <<device>>
+node "Chip hoặc JCVM" as C <<executionEnvironment>> {
+ artifact "Applet CAP v5" as CAP
+}
+node "Điện thoại / emulator" as P {
+ artifact "Android APK" as APK
+}
+cloud "ZaloPay sandbox" as Z
+W -right-> J : HTTP
+J -right-> D : SQL
+J --> R : PC/SC
+R -right-> CAP : APDU
+APK --> J : API tài khoản
+J --> Z : API cổng
+Z --> J : callback qua proxy\nchỉ route được phép
+note bottom of C
+CAP build được chưa chứng minh
+đã cài và nghiệm thu thẻ vật lý.
+end note
+@enduml

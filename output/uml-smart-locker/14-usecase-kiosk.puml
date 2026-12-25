@@ -1,0 +1,24 @@
+@startuml
+!include style.iuml
+!pragma layout smetana
+left to right direction
+actor "Chủ thẻ\ntại trạm" as U
+rectangle "Web kiosk và host" {
+ usecase "Kết nối / ngắt\nđầu đọc" as K1
+ usecase "Đổi PIN đầu\nhoặc PIN cá nhân" as K2
+ usecase "Đọc / sửa hồ sơ,\nảnh, xem số dư" as K3
+ usecase "Nạp / thanh toán ví\nvà nhận đơn online" as K4
+ usecase "Thuê / trả tủ\nvà trả phí" as K5
+ usecase "Xác minh PIN" as PIN
+ usecase "Chứng minh RSA\ntheo giao dịch tiền" as RSA
+}
+U -- K1
+U -- K2
+U -- K3
+U -- K4
+U -- K5
+K3 ..> PIN : <<include>>
+K4 ..> PIN : <<include>>
+K4 ..> RSA : <<include>>
+K5 ..> PIN : <<include>>
+@enduml

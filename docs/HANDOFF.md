@@ -38,7 +38,7 @@ Thực hiện từ thư mục gốc, trừ lệnh có ghi thư mục khác. Khô
 3. Web có sẵn tại `http://localhost:7816`, quản trị `/admin`. Để phát triển web: tại `frontend/`, chạy `npm ci`, `npm run dev`; Vite 5173 proxy `/api` về 7816.
 4. Sau khi sửa web: tại `frontend/`, `npm run build:backend` thay toàn bộ thư mục static của Spring bằng bản build mới. Kiểm tra diff asset trước commit. `npm run build` chỉ tạo `dist`, phù hợp để kiểm tra build.
 5. Mở `app/` bằng Android Studio; dùng JBR/toolchain 21 theo cấu hình Gradle, SDK compile 37/target 36/min 24. Emulator dùng `http://10.0.2.2:7816/`; release phải cấu hình `lockerApiBaseUrl` HTTPS.
-6. Nếu thử luồng thẻ, dùng JCIDE/JavaCardKit hoặc đầu đọc và thẻ demo. Build bằng `./jcide-applet/build.ps1`; package AID `F0010203040506`, applet AID `F001020304050600`.
+6. Nếu thử luồng thẻ, dùng JCIDE/JavaCardKit hoặc đầu đọc và thẻ demo. Build bằng `./jcide-applet/build.ps1`; package AID `11223344556677`, applet AID `1122334455667788`.
 
 ## 4. Các điểm tiếp nối cho ZaloPay
 

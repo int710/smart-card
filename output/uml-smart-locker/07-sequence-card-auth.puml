@@ -1,0 +1,30 @@
+@startuml
+!include style.iuml
+!pragma layout smetana
+hide footbox
+participant "Host PC/SC" as H
+database "Registry" as D
+participant "Applet" as C
+H -> C : SELECT; đọc ID / revision
+activate C
+C --> H : ID, revision, phiên bản
+deactivate C
+H -> D : Tra ID và public key ghim
+D --> H : Hồ sơ + public key
+alt Không có registry hợp lệ
+ H -> H : Từ chối kết nối nghiệp vụ
+else Có liên kết phát hành
+ H -> H : Sinh nonce 32 byte
+ H -> C : PROOF(0, 0, nonce)
+ activate C
+ C -> C : Ký thông điệp SL5
+ C --> H : Chữ ký 256 byte
+ deactivate C
+ H -> H : Verify bằng public key ghim
+ alt Chữ ký hợp lệ
+  H -> H : Nhận thẻ; đóng phiên PIN cũ
+ else Không hợp lệ
+  H -> H : Ngắt kết nối / trả lỗi
+ end
+end
+@enduml

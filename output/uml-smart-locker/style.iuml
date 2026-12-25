@@ -1,0 +1,21 @@
+skinparam backgroundColor white
+skinparam defaultFontName Times New Roman
+skinparam defaultFontSize 20
+skinparam shadowing false
+skinparam monochrome true
+skinparam roundCorner 0
+skinparam ArrowThickness 1.2
+skinparam Padding 5
+skinparam nodesep 25
+skinparam ranksep 30
+skinparam packageStyle rectangle
+skinparam componentStyle uml2
+skinparam classAttributeIconSize 0
+skinparam noteFontSize 17
+skinparam noteBackgroundColor #F8F8F8
+skinparam sequenceMessageAlign center
+skinparam sequenceParticipantFontSize 20
+skinparam sequenceMessageFontSize 19
+skinparam sequenceGroupFontSize 18
+skinparam sequenceArrowThickness 1.2
+skinparam sequenceLifeLineBorderColor #808080

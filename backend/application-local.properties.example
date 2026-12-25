@@ -2,9 +2,13 @@
 spring.datasource.url=jdbc:postgresql://localhost:5432/smart_locker
 spring.datasource.username=postgres
 spring.datasource.password=REPLACE_WITH_POSTGRES_PASSWORD
-locker.admin.password=REPLACE_WITH_ADMIN_PASSWORD
+# Dev/sandbox tự tạo database nếu chưa có; PostgreSQL phải đang chạy, user cần CREATEDB.
+# locker.database.auto-create=false
+# Chạy ./scripts/set-admin-password.ps1 tại root để tạo hash, không ghi mật khẩu rõ.
+locker.admin.password-hash=
 
-# ZaloPay sandbox: use your own merchant credentials; never commit the real local file.
+# Public trial merchant: use scripts/start-zalopay-sandbox.ps1 (see docs/ZALOPAY_SANDBOX.md).
+# Optional private merchant configuration; never commit the real local file.
 locker.zalopay.app-id=
 locker.zalopay.key1=
 locker.zalopay.key2=

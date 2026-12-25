@@ -1,0 +1,30 @@
+@startuml
+!include style.iuml
+!pragma layout smetana
+hide footbox
+actor "Quản trị" as A
+participant "Backend" as H
+database "Registry" as D
+participant "Applet" as C
+A -> H : Đặt lại PIN; session + CSRF
+H -> D : Đọc ID / khóa quản trị
+D --> H : Registry
+H -> C : Chọn thẻ; xác thực quản trị
+C --> H : Kết quả xác thực
+alt Không được cấp quyền
+ H --> A : Từ chối đặt lại PIN
+else Được cấp quyền
+ H -> H : Sinh PIN mặc định mới
+ H -> C : ADMIN_ACTION(reset-pin)
+ activate C
+ C -> C : Mở bản bọc phục hồi;\nbọc lại cùng master key;\nmở PIN, yêu cầu đổi, tăng revision
+ C --> H : Trạng thái / revision
+ deactivate C
+ H -> D : Lưu trạng thái / PIN bàn giao
+ H --> A : Yêu cầu đổi PIN đầu
+end
+note over C
+Giữ card ID, RSA, hồ sơ, ảnh và số dư.
+Không tìm lại hoặc xuất PIN cũ.
+end note
+@enduml

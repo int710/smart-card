@@ -1,0 +1,14 @@
+<JavaCardProject name="jcide-applet">
+<USER>
+<PKG name="locker" aid="11 22 33 44 55 66 77" major="1" minor="0">
+<APPLET aid="11 22 33 44 55 66 77 88" instanceaid="" parameter="" authority="" privileges="" index="2248" name="LockerCardApplet"/>
+<CLASS name="CardProtocol"/>
+<CLASS name="CardData"/>
+<CLASS name="CardWallet"/>
+<CLASS name="CardVault"/>
+<CLASS name="CardHmac"/>
+<CLASS name="CardIdentity"/>
+</PKG>
+<Libs/>
+</USER>
+</JavaCardProject>

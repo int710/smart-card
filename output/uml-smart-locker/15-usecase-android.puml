@@ -1,0 +1,26 @@
+@startuml
+!include style.iuml
+!pragma layout smetana
+left to right direction
+actor "Chủ tài khoản" as U
+actor "ZaloPay\nsandbox" as Z
+rectangle "Ứng dụng Android" {
+ usecase "Đăng nhập, giữ phiên\nvà đăng xuất" as A1
+ usecase "Chọn / xem thẻ, hồ sơ;\nẩn hiện số dư; sao chép ID" as A2
+ usecase "Lọc lịch sử, tải thêm\nvà xem giao dịch" as A3
+ usecase "Tạo và kiểm tra\nđơn nạp online" as A4
+ usecase "Đổi server, làm mới\nvà xem hướng dẫn" as A5
+ usecase "Mở trang\nthanh toán thử" as A6
+}
+U -- A1
+U -- A2
+U -- A3
+U -- A4
+U -- A5
+A6 ..> A4 : <<extend>>\n[khi chọn trả đơn]
+Z -- A6
+note bottom of A3
+Tra cứu / tạo đơn cần tài khoản hợp lệ.
+Ứng dụng đọc snapshot, không đọc chip.
+end note
+@enduml

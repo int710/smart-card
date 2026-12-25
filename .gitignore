@@ -19,8 +19,15 @@ frontend/node_modules/
 frontend/dist/
 backend/target/
 backend/application-local.properties
+backend/.idea/
 jcide-applet/build/
 jcide-applet/tests/target/
+jcide-applet/target/
+jcide-applet/bin/
+jcide-applet/src/locker/
+jcide-applet/debugConfig.xml
+jcide-applet/stateInfo.xml*
+jcide-applet/jumpRecordInfo.xml
 app/**/build/
 app/.gradle/
 app/.kotlin/
@@ -30,3 +37,8 @@ app/.idea/
 
 # Local project archive
 /smart-locker-pcsc.zip
+/.sandbox/
+
+# Tài liệu học và dữ liệu tạm do người dùng quản lý ngoài bản project cuối
+/BTTHLMS/
+/tmp/

@@ -1,0 +1,46 @@
+@startuml
+!include style.iuml
+!pragma layout smetana
+hide methods
+class "Hồ sơ" as P {
+ code
+ fullName
+}
+class "Thẻ đăng ký" as C {
+ cardId
+ rsaPublicKey
+ lifecycleStatus
+}
+class "Lượt thuê" as R {
+ rentalId
+ status
+ hourlyRate
+}
+class "Ngăn tủ" as L {
+ lockerId
+ size
+ rate
+}
+class "Đơn nạp" as T {
+ orderId
+ paymentStatus
+ creditStatus
+}
+class "Thao tác thẻ" as O {
+ operationId
+ status
+ revision
+}
+P "1" -- "0..*" C : sở hữu
+C "1" -- "0..*" R
+L "1" -- "0..*" R
+C "1" -- "0..*" T
+C "1" -- "0..*" O
+T ..> O : đối soát qua\nreference ZALOPAY
+P -[hidden]down- L
+T -[hidden]right- O
+note bottom of C
+Số dư trong registry là snapshot.
+Chip vẫn quyết định số dư thực.
+end note
+@enduml

@@ -1,0 +1,53 @@
+@startuml
+!include style.iuml
+!pragma layout smetana
+class LockerCardApplet {
+ -pin : OwnerPIN
+ -lifecycleState : byte
+ +process(apdu)
+ -verifyPin(apdu)
+ -manage(apdu)
+}
+class CardData {
+ -profileBank : byte
+ -photoBank : byte
+ ~updateContact(apdu)
+ ~writePhoto(apdu)
+}
+class CardWallet {
+ -balanceBank : byte
+ ~topup(apdu)
+ ~pay(apdu)
+}
+class CardVault {
+ ~setPin(pin, off, len)
+ ~unlock(pin, off, len)
+ ~seal(...)
+ ~open(...)
+}
+class CardIdentity {
+ -pair : KeyPair
+ ~sign(...)
+ ~consume(...)
+}
+class CardHmac {
+ ~setKey(...)
+ ~sign(...)
+}
+class CardProtocol <<utility>> {
+ {static} receive(apdu)
+ {static} validateText(...)
+ {static} incrementRevision(...)
+}
+LockerCardApplet *-- CardData
+LockerCardApplet *-- CardWallet
+LockerCardApplet *-- CardVault
+LockerCardApplet *-- CardIdentity
+CardVault *-- "2" CardHmac
+CardData --> CardVault
+CardWallet --> CardVault
+CardWallet --> CardIdentity
+LockerCardApplet ..> CardProtocol
+CardData ..> CardProtocol
+CardWallet ..> CardProtocol
+@enduml

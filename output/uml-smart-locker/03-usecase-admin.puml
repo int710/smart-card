@@ -1,0 +1,29 @@
+@startuml
+!include style.iuml
+!pragma layout smetana
+left to right direction
+actor "Quản trị viên" as AD
+rectangle "Web admin và backend Smart Locker" {
+ usecase "Tạo hồ sơ\nvà tài khoản" as A1
+ usecase "Cấp / tiếp tục\ncấp thẻ" as A2
+ usecase "Vòng đời trên chip\nvà phục hồi PIN" as A3
+ usecase "Tra cứu thẻ,\nsnapshot, thao tác" as A4
+ usecase "Cấu hình tủ\nvà xem lượt thuê" as A5
+ usecase "Theo dõi đơn\nZaloPay" as A6
+ usecase "Điều khiển\nmô phỏng tủ" as A7
+ usecase "Kiểm tra\nkhóa quản trị thẻ" as AUTH
+}
+AD -- A1
+AD -- A2
+AD -- A3
+AD -- A4
+AD -- A5
+AD -- A6
+AD -- A7
+A3 ..> AUTH : <<include>>
+note bottom of A7
+Tiền điều kiện: đã đăng nhập admin.
+Mọi API ghi quản trị cần CSRF.
+Báo mất và ẩn thẻ chỉ đổi registry.
+end note
+@enduml

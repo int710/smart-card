@@ -1,0 +1,29 @@
+@startuml
+!include style.iuml
+!pragma layout smetana
+|Host và quản trị|
+start
+:Chọn hồ sơ đã có tài khoản;
+|Host và quản trị|
+:Giữ ID, lưu PERSONALIZING;\nSinh PIN và khóa quản trị;
+|Applet|
+if (Đúng thẻ trắng\nhoặc phiên cấp dở?) then (Không)
+ :Từ chối ghi đè;
+ stop
+else (Có)
+ :Ghi ID; trả public key;
+endif
+|Host và quản trị|
+:Ghim public key\ncho đúng card ID;
+|Applet|
+:Nhận hồ sơ, khóa, PIN;\nChốt định danh;\nYêu cầu đổi PIN lần đầu;
+|Host và quản trị|
+:Đọc trạng thái, revision;\nkiểm tra proof RSA;
+if (Đủ bằng chứng hoàn tất?) then (Có)
+ :Lưu ISSUED_INACTIVE;\nyêu cầu đổi PIN;
+ :Bàn giao PIN mặc định;
+else (Chưa rõ)
+ :Giữ thông tin phiên;\nchỉ tiếp tục đúng hồ sơ, thẻ;
+endif
+stop
+@enduml

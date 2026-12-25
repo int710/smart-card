@@ -1,13 +1,17 @@
 # KOS Smart Locker · Android
 
+Cấu trúc source/build cập nhật 24/12/2026: [kiến trúc](../docs/ARCHITECTURE.md). Build toàn bộ bằng `./scripts/verify.ps1 -Database -Android -Package -CardKit C:/JavaCardKit` tại root; applet là module Maven riêng, web được đóng gói từ `frontend/dist`.
+
+Applet v5: app đọc đầy đủ mã `KIOSKyyyymmddNNNNNNN`, hiển thị yêu cầu đổi PIN mặc định và chặn nạp khi chưa sẵn sàng. PIN được đổi tại trạm PC/SC, không nhập trên Android. Xem [thiết kế và hướng dẫn nâng cấp](../docs/APPLET_V5.md).
+
 Ứng dụng Kotlin + Jetpack Compose cho chủ thẻ. Project Android được chuyển khỏi thư mục gốc vào `app/`; module Android nằm ở `app/app/`. Backend, frontend và applet vẫn ở các thư mục riêng cùng cấp với project Android.
 
 ## Mở và chạy
 
 1. Trong Android Studio chọn **Open**, mở thư mục `smart-locker-pcsc/app` (thư mục có `settings.gradle.kts`). Dùng JDK đi kèm Android Studio để chạy Gradle.
 2. Cài Android SDK Platform 37 và đồng bộ Gradle. `compileSdk = 37`, `targetSdk = 36`, `minSdk = 24` (Android 7.0 trở lên).
-3. Khởi động backend hiện tại ở cổng `7816`. Tạo hồ sơ → tài khoản → cấp/kích hoạt thẻ tại trang quản trị như luồng hiện có.
-4. Chạy module `app` trên Android Emulator hoặc thiết bị Android thật. Đăng nhập bằng **tài khoản người dùng**, không dùng tài khoản quản trị hay PIN thẻ.
+3. Khởi động backend hiện tại ở cổng `7816`. Tạo hồ sơ kèm tài khoản tự sinh → bàn giao mật khẩu tạm → cấp/kích hoạt thẻ tại trang quản trị như luồng hiện có.
+4. Chạy module `app` trên Android Emulator hoặc thiết bị Android thật. Với tài khoản tự sinh mới, app bắt buộc đổi mật khẩu tạm sang mật khẩu mới 10–128 ký tự trước khi mở thẻ/nạp tiền. Đăng nhập bằng **tài khoản người dùng**, không dùng tài khoản quản trị hay PIN thẻ.
 
 APK debug: `app/build/outputs/apk/debug/app-debug.apk`, tính từ thư mục project Android này.
 
@@ -93,7 +97,7 @@ Mẫu thẻ đồng bộ với web đã được build và xác nhận lại **8
 
 Giao diện hiện tại lấy cảm hứng từ iOS / Liquid Glass, triển khai riêng bằng Jetpack Compose trên Android: xanh dương chủ đạo, thanh tab nổi dạng capsule có trạng thái chọn chuyển màu nhẹ, nền sáng có ánh xanh, nút tròn và các nhóm nội dung bo mềm. Màu chữ, nền, số tiền và trạng thái thích ứng với giao diện sáng/tối.
 
-Mặt thẻ dùng chung `MemberCard.kt` tại trang chủ, danh sách thẻ và hình minh họa đăng nhập, đối chiếu với `frontend/src/components/CardVisual.jsx` và CSS `.cardvis`: nền navy/ánh cyan, dấu SL, SMART LOCKER / MEMBER CARD, chip vàng, biểu tượng không tiếp xúc, tên chủ thẻ viết hoa và mã thẻ cùng hàng số dư. Mã thẻ được chia nhóm 4 ký tự khi hiển thị; dữ liệu, sao chép và API tiếp tục dùng mã gốc. Mã hồ sơ không xuất hiện trên mặt thẻ. Trạng thái trên app lấy từ vòng đời quản trị của thẻ do API trả về; thời điểm đồng bộ được hiển thị bên ngoài thẻ.
+Mặt thẻ dùng chung `MemberCard.kt` tại trang chủ, danh sách thẻ và hình minh họa đăng nhập, đối chiếu với `frontend/src/features/card/components/CardVisual.jsx` và CSS `.cardvis`: nền navy/ánh cyan, dấu SL, SMART LOCKER / MEMBER CARD, chip vàng, biểu tượng không tiếp xúc, tên chủ thẻ viết hoa và mã thẻ cùng hàng số dư. Mã thẻ được chia nhóm 4 ký tự khi hiển thị; dữ liệu, sao chép và API tiếp tục dùng mã gốc. Mã hồ sơ không xuất hiện trên mặt thẻ. Trạng thái trên app lấy từ vòng đời quản trị của thẻ do API trả về; thời điểm đồng bộ được hiển thị bên ngoài thẻ.
 
 Tham khảo [Materials](https://developer.apple.com/design/human-interface-guidelines/materials) và [Tab bars](https://developer.apple.com/design/human-interface-guidelines/tab-bars) trong hướng dẫn thiết kế Apple. Hiệu ứng kính được mô phỏng bằng lớp màu bán trong suốt, viền và ánh sáng, ưu tiên ở điều hướng/điều khiển. Các phần dữ liệu giữ nền rõ, dễ đọc; không dùng blur toàn màn hình hay animation chạy liên tục. Đây là giao diện Compose lấy cảm hứng từ iOS, không phải thành phần Liquid Glass gốc của UIKit.
 

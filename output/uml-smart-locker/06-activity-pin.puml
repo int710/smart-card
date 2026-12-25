@@ -1,0 +1,27 @@
+@startuml
+!include style.iuml
+!pragma layout smetana
+start
+:Host nhận diện đúng thẻ;
+if (Thẻ ACTIVE và\nđầu vào hợp lệ?) then (Không)
+ :Từ chối; nếu cần thì\nchuyển luồng đổi PIN đầu;
+ stop
+else (Có)
+endif
+if (Còn lượt thử?) then (Không)
+ :Trả 6983;
+ stop
+else (Có)
+endif
+:OwnerPIN.check(PIN);
+if (PIN khớp?) then (Có)
+ :Khôi phục số lượt;\nmở khóa phiên bằng PIN;\ncấp quyền một giao dịch;
+else (Không)
+ if (Lượt còn lại bằng 0?) then (Có)
+  :Khóa PIN; trả 6983;
+ else (Không)
+  :Trả 63C2 hoặc 63C1;
+ endif
+endif
+stop
+@enduml

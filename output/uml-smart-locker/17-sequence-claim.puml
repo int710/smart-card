@@ -1,0 +1,20 @@
+@startuml
+!include style.iuml
+!pragma layout smetana
+hide footbox
+participant "Web kiosk" as K
+participant "Backend" as H
+participant "Applet" as C
+K -> H : Claim(đơn, card ID, PIN)
+H -> H : So owner, thẻ, PAID + WAITING
+ref over H,C : VERIFY PIN; dừng nếu sai
+H -> H : CAS credit sang PROCESSING
+ref over H,C : Luồng ví: VERIFY, RSA, TOPUP
+alt Ghi chip được xác nhận
+ H -> H : CREDITED; đồng bộ nhật ký
+ H --> K : Kết quả số dư đã ghi
+else Lỗi hoặc kết quả chưa rõ
+ H -> H : REVIEW; đối soát trước khi thử lại
+ H --> K : Không tự nạp lần nữa
+end
+@enduml

@@ -2,6 +2,8 @@
 
 Ngày: 23/12/2026. Nhánh: `feature/mobile-zalopay-topup`.
 
+Cập nhật 24/12/2026: đã bổ sung profile merchant thử nghiệm công khai 2554, script khởi động tunnel/callback và bài kiểm tra kết nối sandbox thật. Xem [hướng dẫn demo mới](ZALOPAY_SANDBOX.md). Phần kết quả bên dưới là ghi nhận ngày 23/12 trước cập nhật này.
+
 ## Kết quả triển khai
 
 Đã thêm luồng: **Android tạo đơn → mở cổng ZaloPay bằng trình duyệt → backend xác nhận đã thanh toán → nhận tiền tại trạm bằng đúng thẻ và PIN**. Số dư chip là nguồn chính; thanh toán thành công tạo khoản chờ, không sửa số dư snapshot. Không thêm SDK Android hoặc thay source applet.
@@ -88,7 +90,7 @@ Các lệnh chạy lại:
 ```powershell
 # Tại root, cấu hình PostgreSQL test trước khi bật:
 $env:LOCKER_RUN_DB_TESTS='true'
-mvn -f backend/pom.xml test -B
+mvn test -B
 
 # Tại frontend/:
 npm.cmd run test:pin
