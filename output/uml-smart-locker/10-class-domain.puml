@@ -36,7 +36,7 @@ C "1" -- "0..*" R
 L "1" -- "0..*" R
 C "1" -- "0..*" T
 C "1" -- "0..*" O
-T ..> O : đối soát qua\nreference ZALOPAY
+T ..> O : đối soát qua\nreference TOPUP
 P -[hidden]down- L
 T -[hidden]right- O
 note bottom of C

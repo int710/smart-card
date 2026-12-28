@@ -19,6 +19,9 @@ frontend/node_modules/
 frontend/dist/
 backend/target/
 backend/application-local.properties
+application-sepay-local.properties
+application-sepay-local.properties.*
+SmartLocker-SePay*.txt
 backend/.idea/
 jcide-applet/build/
 jcide-applet/tests/target/

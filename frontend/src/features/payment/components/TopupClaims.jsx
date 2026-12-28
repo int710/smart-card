@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { vnd } from "../../../core/formatters";
 
-export default function ZaloPayClaims({ locker }) {
+export default function TopupClaims({ locker }) {
   const { card, api, requestPin, showToast } = locker;
   const cardId = card.card?.id || "";
   const currentCard = useRef(cardId);
@@ -11,26 +11,21 @@ export default function ZaloPayClaims({ locker }) {
   useEffect(() => {
     setOrders([]);
     setLoaded(false);
-  }, [cardId, card.connected]);
+  }, [cardId, card.connected, card.pin?.validated]);
 
   async function load() {
     const selected = cardId;
-    await requestPin({
-      cardId: selected,
-      title: "Khoản ZaloPay chờ nạp",
-      description:
-        "Quét đúng thẻ và nhập PIN để kiểm tra tiền đã thanh toán trên app.",
-      onConfirm: async (pin) => {
-        const result = await api("POST", "/api/wallet/zalopay/pending", {
-          cardId: selected,
-          pin,
-        });
-        if (currentCard.current === selected) {
-          setOrders(result.orders);
-          setLoaded(true);
-        }
-      },
-    });
+    try {
+      const result = await api("POST", "/api/wallet/topups/pending", {
+        cardId: selected,
+      });
+      if (currentCard.current === selected) {
+        setOrders(result.orders);
+        setLoaded(true);
+      }
+    } catch (error) {
+      showToast(error.message, true);
+    }
   }
 
   async function claim(order) {
@@ -38,12 +33,12 @@ export default function ZaloPayClaims({ locker }) {
     await requestPin({
       cardId: selected,
       title: "Nhận tiền vào thẻ",
-      description: `Nhận ${vnd(order.amount)} đã thanh toán qua ZaloPay. Chỉ thực hiện với đúng thẻ nhận tiền.`,
+      description: `Nhận ${vnd(order.amount)} đã thanh toán qua cổng thanh toán. Chỉ thực hiện với đúng thẻ nhận tiền.`,
       onConfirm: async (pin) => {
         try {
           await api(
             "POST",
-            `/api/wallet/zalopay/${encodeURIComponent(order.id)}/claim`,
+            `/api/wallet/topups/${encodeURIComponent(order.id)}/claim`,
             { cardId: selected, pin },
           );
           showToast("Đã ghi tiền vào thẻ. Làm mới app để xem số dư.");
@@ -59,7 +54,7 @@ export default function ZaloPayClaims({ locker }) {
 
   return (
     <section className="box">
-      <h3>Nhận tiền ZaloPay từ app</h3>
+      <h3>Nhận tiền từ app</h3>
       <p>
         Thanh toán trên điện thoại trước, đặt đúng thẻ tại trạm và nhập PIN để
         nhận tiền vào chip.
@@ -67,7 +62,7 @@ export default function ZaloPayClaims({ locker }) {
       <button
         type="button"
         className="btn ghost"
-        disabled={!card.connected || !cardId}
+        disabled={!card.connected || !card.pin?.validated || !cardId}
         onClick={load}
       >
         Kiểm tra khoản chờ nạp

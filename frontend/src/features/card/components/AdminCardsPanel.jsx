@@ -409,7 +409,7 @@ export default function AdminCardsPanel({
                           style={{ display: "block" }}
                           title={`SHA-256: ${card.rsaFingerprint}`}
                         >
-                          RSA-2048 · AES · v{card.cryptoProtocol}
+                          RSA-2048 · AES
                         </small>
                       )}
                       <button

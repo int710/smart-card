@@ -97,7 +97,8 @@ public class CardArchiveService {
                                         new CardException(
                                                 "Mã thẻ "
                                                         + id
-                                                        + " chưa có trong hồ sơ cấp phát của hệ thống này.",
+                                                        + " chưa có trong hồ sơ cấp phát của hệ"
+                                                        + " thống này.",
                                                 403,
                                                 "6985",
                                                 null));
@@ -113,7 +114,8 @@ public class CardArchiveService {
                                                 : card.getProfileCode() == null
                                                                 || card.getAssignedUsername()
                                                                         == null
-                                                        ? "chưa gắn với hồ sơ và tài khoản người dùng"
+                                                        ? "chưa gắn với hồ sơ và tài khoản người"
+                                                              + " dùng"
                                                         : !("ISSUED_INACTIVE"
                                                                                 .equals(
                                                                                         card
@@ -201,7 +203,8 @@ public class CardArchiveService {
         String hoTen = text(profile.get("hoten"));
         String ngaySinh = text(profile.get("ngaysinh"));
         String queQuan = text(profile.get("quequan"));
-        String photo = text(profile.get("anh"));
+        String photo =
+                profile.containsKey("anh") ? text(profile.get("anh")) : card.getPhotoBase64();
         boolean changed =
                 !Objects.equals(card.getMaND(), maND)
                         || !Objects.equals(card.getHoTen(), hoTen)

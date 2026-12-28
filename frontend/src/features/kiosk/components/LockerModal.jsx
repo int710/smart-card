@@ -3,6 +3,7 @@ import LockerTransfer from "./LockerTransfer";
 import ModalShell from "../../../core/ui/ModalShell";
 import PinPad from "../../card/components/PinPad";
 import { duration, pad2, vnd } from "../../../core/formatters";
+import { canUseCard, needsInitialPinChange } from "../../card/lib/cardAccess";
 
 function LockerModal({
   locker,
@@ -17,6 +18,7 @@ function LockerModal({
 }) {
   const originalRental = useRef(locker.rental ? { ...locker.rental } : null);
   const retrieving = done ? done.retrieve : Boolean(originalRental.current);
+  if (!done && locker.rental) originalRental.current = { ...locker.rental };
   const rentalInfo = originalRental.current || {
     minutes: done?.result.minutes,
     hours: done?.result.hours,
@@ -85,8 +87,12 @@ function LockerModal({
               {card.swiping ? "Đang quẹt…" : "Quét thẻ"}
             </button>
           </div>
-          <small style={{ display: "block", marginTop: 10 }}>2. Nhập PIN</small>
-          {card.connected && card.pin.created && !wrongCard ? (
+          <small style={{ display: "block", marginTop: 10 }}>
+            {retrieving
+              ? "2. Nhập PIN xác nhận lấy đồ"
+              : "2. Nhập PIN xác nhận thanh toán"}
+          </small>
+          {canUseCard(card) && !wrongCard ? (
             <PinPad
               key={card.card?.id}
               disabled={busy || card.pin.tries === 0}
@@ -96,9 +102,11 @@ function LockerModal({
             <p className="msg" role="status">
               {wrongCard
                 ? "Thẻ đã thay đổi. Hãy hủy và chọn lại thao tác."
-                : card.connected
-                  ? "Thẻ chưa kích hoạt PIN. Hãy kích hoạt thẻ trong mục Bảo mật thẻ trước."
-                  : "Hãy quét thẻ trước khi nhập PIN."}
+                : needsInitialPinChange(card)
+                  ? "Bắt buộc đổi PIN lần đầu rồi xác minh bằng PIN mới trước khi giao dịch."
+                  : card.connected
+                    ? "Xác minh PIN thẻ trước khi sử dụng chức năng này."
+                    : "Hãy quét thẻ trước khi nhập PIN."}
             </p>
           )}
           <p className="msg" role="alert">

@@ -26,7 +26,7 @@ ZIP không chứa module VirtualCardController/VirtualCardAdminPanel; nhóm qu�
 | Cỡ tủ, biểu phí, kiểm tra số tiền | PUT /api/admin/lockers/{id} | Đủ; báo thay đổi chưa lưu |
 | Lịch sử thuê, lọc trạng thái/thẻ/tủ, phân trang | GET /api/admin/rentals | Đủ |
 | Kho lưu trữ thẻ, tìm kiếm, hồ sơ/ảnh, nhật ký, snapshot, phân trang | GET /api/admin/cards và /{id} | Đủ |
-| Đồng bộ thẻ tại trạm bằng PIN | POST /api/admin/cards/sync-connected | Đủ; đã bổ sung đọc cả thông tin liên hệ từ applet |
+| Đồng bộ thẻ bằng phiên PIN đã xác minh | POST /api/admin/cards/sync-connected | Đủ; đã bổ sung đọc cả thông tin liên hệ từ applet |
 | Tạo định danh và cấp phát thẻ | Hồ sơ → tài khoản → POST /api/admin/profiles/{code}/issue-card | Đủ theo luồng mới; mã KOS, ghi thật xuống chip, tiếp tục khi cấp dở |
 | Cấp phát qua API cũ theo cardId | POST /api/admin/virtual-cards/{cardId}/issue | Chỉ tiếp tục đúng cardId đang cấp dở; không chuyển sang ID khác |
 | Danh sách thẻ, lọc trạng thái, tìm kiếm, chi tiết và sao chép | /api/admin/virtual-cards, /api/admin/cards/{id} | Đủ |
@@ -37,7 +37,7 @@ ZIP không chứa module VirtualCardController/VirtualCardAdminPanel; nhóm qu�
 | Thu hồi/khôi phục | action=revoke/restore | Đủ; không thu hồi khi còn lượt thuê; không khôi phục trùng thẻ mới của cùng hồ sơ |
 | Xóa/hiện lại | action=delete/unarchive | Đủ dưới dạng xóa mềm; giữ lịch sử, mã KOS không tái sử dụng |
 | Chẩn đoán ID/firmware/trạng thái trên thẻ và database | POST /api/admin/cards/diagnose-reader | Có; đọc được cả thẻ đang bị chặn, không tự cấp quyền |
-| Sửa thông tin liên hệ user | PUT /api/user/cards/{id}/extended; alias /api/virtual-cards/{id}/extended | Form từng bị thiếu, đã khôi phục; PIN, đúng owner/chip, ghi rồi đọc lại applet |
+| Sửa thông tin liên hệ user | PUT /api/user/cards/{id}/extended; alias /api/virtual-cards/{id}/extended | Phiên PIN đã xác minh, đúng owner/chip, ghi rồi đọc lại applet |
 | Đồng bộ thẻ của tài khoản user | POST /api/user/cards/{id}/sync | Đã nối đầy đủ; PIN, đúng owner/chip, đồng bộ hồ sơ/liên hệ/số dư |
 | Ảnh chủ thẻ | PUT /api/profile, trường anh | Còn; xác thực PIN tại trạm, định danh gốc giữ khóa |
 | Đầu đọc, PIN, ví, thuê/lấy đồ | Các API trạm cũ | Còn; giao dịch tiền và PIN do applet quyết định |

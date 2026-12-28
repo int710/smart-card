@@ -22,7 +22,6 @@ try {
     Invoke-Checked npm.cmd @('--prefix', 'frontend', 'run', 'format:check')
     Invoke-Checked npm.cmd @('--prefix', 'frontend', 'test')
     Invoke-Checked npm.cmd @('--prefix', 'frontend', 'run', 'build')
-    Invoke-Checked node @('--test', 'scripts/zalopay-public-proxy.test.mjs')
     $env:LOCKER_RUN_DB_TESTS = if ($Database) { 'true' } else { 'false' }
     $mavenGoal = if ($Package) { 'verify' } else { 'test' }
     Invoke-Checked mvn.cmd @('-B', $mavenGoal)

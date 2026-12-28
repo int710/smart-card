@@ -8,7 +8,7 @@ import locker.features.card.application.CardArchiveService;
 import locker.features.card.application.CardContext;
 import locker.features.card.application.CardLifecycleService;
 import locker.features.card.application.SmartCardService;
-import locker.features.payment.infrastructure.ZaloPayGateway;
+import locker.features.payment.infrastructure.SePayGateway;
 import locker.features.user.application.UserAccountService.Identity;
 import locker.features.user.domain.UserForbiddenException;
 
@@ -16,6 +16,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -23,36 +25,35 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 @Service
 public class TopupService {
     private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final DateTimeFormatter ORDER_DATE = DateTimeFormatter.ofPattern("yyMMdd");
-    private static final Pattern TRANSACTION_ID = Pattern.compile("[1-9][0-9]{0,31}");
+    private static final int CHECKOUT_SECONDS = 900;
     private static final String RECONCILE_CREDITS =
             """
             UPDATE payment_orders p
             SET credit_status='CREDITED', credited_at=COALESCE(p.credited_at,CURRENT_TIMESTAMP)
             FROM card_operations o
-            WHERE o.details='ZALOPAY:'||p.id AND o.card_id=p.card_id AND o.amount=p.amount
+            WHERE o.details='TOPUP:'||p.id AND o.card_id=p.card_id AND o.amount=p.amount
               AND o.operation_type='TOPUP' AND o.status='SUCCEEDED'
               AND p.credit_status IN ('PROCESSING','REVIEW')
             """;
     private final JdbcTemplate db;
-    private final ZaloPayGateway gateway;
+    private final SePayGateway sepay;
     private final CardLifecycleService owners;
     private final CardArchiveService archive;
     private final SmartCardService card;
 
     public TopupService(
             JdbcTemplate db,
-            ZaloPayGateway gateway,
+            SePayGateway sepay,
             CardLifecycleService owners,
             CardArchiveService archive,
             SmartCardService card) {
         this.db = db;
-        this.gateway = gateway;
+        this.sepay = sepay;
         this.owners = owners;
         this.archive = archive;
         this.card = card;
@@ -60,7 +61,7 @@ public class TopupService {
 
     public Map<String, Object> create(
             Identity user, String cardId, Object rawAmount, UUID requestKey) {
-        gateway.requireConfigured();
+        sepay.requireConfigured();
         long amount = amount(rawAmount);
         owners.requireOwner(cardId, user.profileCode());
         requireActive(cardId);
@@ -70,13 +71,16 @@ public class TopupService {
                         + UUID.randomUUID().toString().replace("-", "");
         int inserted =
                 db.update(
-                        "INSERT INTO payment_orders(id,account_id,card_id,request_key,amount)"
-                                + " VALUES (?,?,?,?,?) ON CONFLICT(account_id,request_key) DO NOTHING",
+                        "INSERT INTO"
+                            + " payment_orders(id,account_id,card_id,request_key,amount,provider)"
+                            + " VALUES (?,?,?,?,?,?) ON CONFLICT(account_id,request_key) DO"
+                            + " NOTHING",
                         id,
                         user.accountId(),
                         cardId,
                         requestKey,
-                        amount);
+                        amount,
+                        "SEPAY");
         var order =
                 db.queryForMap(
                         "SELECT * FROM payment_orders WHERE account_id=? AND request_key=?",
@@ -86,22 +90,12 @@ public class TopupService {
                 || amount != ((Number) order.get("amount")).longValue())
             throw new IllegalArgumentException("Mã yêu cầu đã dùng cho một giao dịch khác.");
         if (inserted == 0) return view(order);
-        // Lưu đơn trước khi gọi cổng; thử lại sau timeout phải dùng đúng đơn cũ.
-        JsonNode result = gateway.create(id, user.accountId().toString(), amount);
-        if (result.path("return_code").asInt() != 1) {
-            db.update(
-                    "UPDATE payment_orders SET payment_status='FAILED' WHERE id=? AND"
-                            + " payment_status='PENDING'",
-                    id);
-            throw new IllegalArgumentException(
-                    "ZaloPay chưa chấp nhận đơn. Hãy kiểm tra lại cấu hình hoặc thử đơn mới.");
-        }
-        String url = result.path("order_url").asText("");
-        if (!safePaymentUrl(url))
-            throw new IllegalStateException(
-                    "Không nhận được địa chỉ thanh toán hợp lệ. Kiểm tra trạng thái đơn trước khi"
-                            + " tạo lại.");
-        db.update("UPDATE payment_orders SET order_url=? WHERE id=?", url, id);
+        var token = UUID.randomUUID();
+        db.update(
+                "UPDATE payment_orders SET order_url=?,checkout_token=? WHERE id=?",
+                sepay.checkoutUrl(token.toString()),
+                token,
+                id);
         return view(get(id));
     }
 
@@ -148,23 +142,12 @@ public class TopupService {
         return view(get(id));
     }
 
-    public void callback(JsonNode body) {
-        JsonNode data = gateway.verifyCallback(body);
-        String id = data.path("app_trans_id").asText();
-        var order = get(id);
-        if (!order.get("account_id").toString().equals(data.path("app_user").asText()))
-            throw new IllegalArgumentException("Sai người thanh toán.");
-        paid(id, data.path("amount").asLong(-1), data.path("zp_trans_id").asText());
-    }
-
-    public Map<String, Object> pending(CardContext ctx, String cardId, Object pin) {
-        if (!card.ensureCard(ctx).equals(cardId))
-            throw new IllegalArgumentException("Hãy quét lại đúng thẻ.");
-        card.verifyPin(ctx, pin);
-        try {
+    public Map<String, Object> pending(CardContext ctx, String cardId) {
+        synchronized (card) {
+            if (!card.ensureCard(ctx).equals(cardId))
+                throw new IllegalArgumentException("Hãy quét lại đúng thẻ.");
+            card.requireVerifiedSession(ctx);
             return pendingForCard(cardId);
-        } finally {
-            card.logout(ctx);
         }
     }
 
@@ -206,19 +189,20 @@ public class TopupService {
                     throw new IllegalArgumentException(
                             "Đơn chưa thanh toán, đã nhận hoặc đang cần đối soát. Không nạp lại.");
                 return creditCard(ctx, id, order.get("amount"), pin);
-            } finally {
+            } catch (RuntimeException error) {
                 try {
                     card.logout(ctx);
                 } catch (RuntimeException ignored) {
-                    /* Giữ nguyên kết quả ghi thẻ để đối soát sau khi kết nối lại. */
+                    /* Giữ nguyên lỗi giao dịch để đối soát sau khi kết nối lại. */
                 }
+                throw error;
             }
         }
     }
 
     private Map<String, Object> creditCard(CardContext ctx, String id, Object amount, Object pin) {
         try {
-            var result = card.topupFromPayment(ctx, amount, pin, "ZALOPAY:" + id);
+            var result = card.topupFromPayment(ctx, amount, pin, "TOPUP:" + id);
             db.update(
                     "UPDATE payment_orders SET"
                             + " credit_status='CREDITED',credited_at=CURRENT_TIMESTAMP WHERE id=?",
@@ -236,18 +220,18 @@ public class TopupService {
 
     @Scheduled(fixedDelay = 60000, initialDelay = 60000)
     public void poll() {
-        if (!gateway.configured()) return;
+        if (!sepay.configured()) return;
         // Ưu tiên đơn chưa kiểm tra/lâu chưa kiểm tra để đơn cũ không chặn hàng đợi.
         // Truy vấn thêm sau cửa sổ 15 phút; không suy đoán thất bại chỉ từ thời gian.
         var rows =
                 db.queryForList(
                         """
-                        SELECT * FROM payment_orders
-                        WHERE payment_status='PENDING'
-                          AND (checked_at IS NULL OR checked_at<created_at+INTERVAL '16 minutes')
-                          AND (checked_at IS NULL OR checked_at<=CURRENT_TIMESTAMP-INTERVAL '1 minute')
-                        ORDER BY checked_at NULLS FIRST,created_at LIMIT 10
-                        """);
+SELECT * FROM payment_orders
+WHERE provider='SEPAY' AND payment_status='PENDING'
+  AND (checked_at IS NULL OR checked_at<created_at+INTERVAL '16 minutes')
+  AND (checked_at IS NULL OR checked_at<=CURRENT_TIMESTAMP-INTERVAL '1 minute')
+ORDER BY checked_at NULLS FIRST,created_at LIMIT 10
+""");
         for (var order : rows) {
             try {
                 queryPending(order);
@@ -259,45 +243,72 @@ public class TopupService {
     }
 
     private void queryPending(Map<String, Object> order) {
-        if (!"PENDING".equals(order.get("payment_status"))) return;
+        if (!"SEPAY".equals(order.get("provider"))) return;
+        // Cho phép đối soát thủ công đơn đã hủy nếu cổng xác nhận thành công muộn.
+        if (!"PENDING".equals(order.get("payment_status"))
+                && !("FAILED".equals(order.get("payment_status"))
+                        && order.get("order_url") != null)) return;
         String id = (String) order.get("id");
         // Giữ lượt truy vấn bằng SQL để nhiều yêu cầu làm mới không gọi cổng đồng thời.
         if (db.update(
                         "UPDATE payment_orders SET checked_at=CURRENT_TIMESTAMP WHERE id=? AND"
-                                + " (checked_at IS NULL OR checked_at<CURRENT_TIMESTAMP-INTERVAL '30"
-                                + " seconds')",
+                            + " (checked_at IS NULL OR checked_at<CURRENT_TIMESTAMP-INTERVAL '30"
+                            + " seconds')",
                         id)
                 == 0) return;
         JsonNode result;
         try {
-            result = gateway.query(id);
+            result = sepay.query(id);
         } catch (RuntimeException e) {
             db.update("UPDATE payment_orders SET checked_at=NULL WHERE id=?", id);
             throw e;
         }
-        if (result.path("return_code").asInt() == 1)
-            paid(id, result.path("amount").asLong(-1), result.path("zp_trans_id").asText());
-        else if (result.path("return_code").asInt() == 2
-                && result.path("sub_return_code").asInt() == -54)
-            db.update(
-                    "UPDATE payment_orders SET payment_status='FAILED' WHERE id=? AND"
-                            + " payment_status='PENDING'",
-                    id);
-        // Lỗi cấu hình/yêu cầu không chứng minh giao dịch thanh toán đã thất bại.
+        switch (result.path("status").asText()) {
+            case "PAID" ->
+                    paid(
+                            id,
+                            result.path("amount").asLong(-1),
+                            result.path("transactionId").asText());
+            case "FAILED" ->
+                    db.update(
+                            "UPDATE payment_orders SET payment_status='FAILED' WHERE id=? AND"
+                                + " payment_status='PENDING'",
+                            id);
+            case "PENDING" -> {
+                /* Chưa có xác nhận từ cổng, giữ nguyên trạng thái. */
+            }
+            default -> throw new IllegalStateException("Phản hồi SePay không hợp lệ.");
+        }
+    }
+
+    public String checkout(String token) {
+        var rows =
+                db.queryForList(
+                        "SELECT * FROM payment_orders WHERE checkout_token=? AND provider='SEPAY'",
+                        UUID.fromString(token));
+        if (rows.isEmpty()) throw new IllegalArgumentException("Không tìm thấy đơn.");
+        var o = rows.get(0);
+        if (!"PENDING".equals(o.get("payment_status"))
+                || ((java.sql.Timestamp) o.get("created_at"))
+                        .toInstant()
+                        .plusSeconds(900)
+                        .isBefore(Instant.now()))
+            throw new IllegalArgumentException("Đơn không còn thanh toán được.");
+        return sepay.form((String) o.get("id"), ((Number) o.get("amount")).longValue());
     }
 
     private void paid(String id, long amount, String transaction) {
         var order = get(id);
         if (((Number) order.get("amount")).longValue() != amount
-                || !TRANSACTION_ID.matcher(transaction).matches())
+                || !transaction.matches("[A-Za-z0-9-]{1,64}"))
             throw new IllegalArgumentException("Số tiền hoặc mã thanh toán không khớp.");
         Object previous = order.get("provider_transaction");
         if (previous != null && !previous.equals(transaction))
             throw new IllegalArgumentException("Đơn đã gắn với giao dịch khác.");
         db.update(
                 "UPDATE payment_orders SET"
-                        + " payment_status='PAID',provider_transaction=?,paid_at=COALESCE(paid_at,CURRENT_TIMESTAMP)"
-                        + " WHERE id=? AND (provider_transaction IS NULL OR provider_transaction=?)",
+                    + " payment_status='PAID',provider_transaction=?,paid_at=COALESCE(paid_at,CURRENT_TIMESTAMP)"
+                    + " WHERE id=? AND (provider_transaction IS NULL OR provider_transaction=?)",
                 transaction,
                 id,
                 transaction);
@@ -323,12 +334,26 @@ public class TopupService {
     private Map<String, Object> view(Map<String, Object> row) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("id", row.get("id"));
+        out.put("provider", row.get("provider"));
         out.put("cardId", row.get("card_id"));
         out.put("amount", row.get("amount"));
         out.put("paymentStatus", row.get("payment_status"));
         out.put("creditStatus", row.get("credit_status"));
-        out.put("orderUrl", row.get("order_url"));
-        out.put("createdAt", ((java.sql.Timestamp) row.get("created_at")).toInstant().toString());
+        var created = ((java.sql.Timestamp) row.get("created_at")).toInstant();
+        long remaining =
+                Duration.between(Instant.now(), created.plusSeconds(CHECKOUT_SECONDS)).toMillis();
+        boolean payable =
+                remaining > 0
+                        && "PENDING".equals(row.get("payment_status"))
+                        && "SEPAY".equals(row.get("provider"));
+        out.put("orderUrl", payable ? row.get("order_url") : null);
+        out.put(
+                "checkoutPath",
+                payable && "SEPAY".equals(row.get("provider")) && row.get("checkout_token") != null
+                        ? "/payments/sepay/checkout/" + row.get("checkout_token")
+                        : null);
+        out.put("paymentRemainingMs", Math.max(0, remaining));
+        out.put("createdAt", created.toString());
         return out;
     }
 }

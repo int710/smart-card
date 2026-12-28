@@ -14,7 +14,6 @@
 | Android | Cài APK, mở app, đặt địa chỉ API | Không; APK chạy trên điện thoại/emulator |
 | Applet | Chạy trong JCVM hoặc được cài trên chip | Không |
 | JCIDE và đầu đọc ảo | Bật khi demo thẻ mô phỏng qua PC/SC | Không |
-| Proxy và tunnel ZaloPay | Cần khi demo callback online theo script sandbox | Script sandbox mở riêng các tiến trình này |
 
 Kiểm tra artifact hiện có: cả **6 file** trong `frontend/dist` đã có trong `BOOT-INF/classes/static/` của JAR và khớp SHA-256. JAR không đóng gói thư viện JCardSim hoặc module applet để chạy thay chip. Kết quả này áp dụng cho bản JAR kiểm tra tại thời điểm viết; nếu sửa frontend, phải build và đóng gói lại.
 
@@ -30,7 +29,6 @@ Các đường dẫn bên dưới tính từ thư mục gốc `smart-locker-pcsc
 | Entry point của applet | `jcide-applet/src/main/java/locker/LockerCardApplet.java` |
 | Build CAP | `jcide-applet/build.ps1` |
 | Cấu hình DB và quản trị local | `backend/application-local.properties` |
-| Bật toàn bộ backend, proxy và tunnel sandbox | `scripts/start-zalopay-sandbox.ps1` |
 
 Không chạy các file trong `jcide-applet/backups`, file `.bak` hoặc CAP sao lưu. Mở project `jcide-applet/jcide-applet.jcproj`; lần đầu clone hoặc di chuyển thư mục, chạy `./jcide-applet/prepare-jcide.ps1` trước. Xem `jcide-applet/README.md` để biết cách dùng chung source giữa JCIDE và Maven.
 
@@ -60,7 +58,7 @@ Protocol      : 05 00
 
 ## 3. Chuẩn bị trước buổi demo
 
-Chuẩn bị một thẻ thử nghiệm trắng hoặc một môi trường JCVM dành riêng cho lần cấp mới; tài khoản quản trị; Android đã cài APK; một ảnh JPEG nhỏ không quá 4.096 byte; mạng Internet và ví sandbox nếu có phần ZaloPay. Nếu muốn diễn giải thẻ sai chủ hoặc cấp thẻ thay thế, chuẩn bị thêm thẻ/môi trường riêng và hồ sơ thứ hai.
+Chuẩn bị một thẻ thử nghiệm trắng hoặc một môi trường JCVM dành riêng cho lần cấp mới; tài khoản quản trị; Android đã cài APK; một ảnh JPEG nhỏ không quá 4.096 byte; mạng Internet và ví sandbox nếu có phần SePay. Nếu muốn diễn giải thẻ sai chủ hoặc cấp thẻ thay thế, chuẩn bị thêm thẻ/môi trường riêng và hồ sơ thứ hai.
 
 Một applet đã cài có trạng thái riêng. Bảy lớp Java không tương đương bảy thẻ. Không cài lại applet đang giữ tiền/dữ liệu giữa buổi để giả lập rút cắm; cài lại có thể mất ID, khóa và dữ liệu cũ. Với JCVM, phải biết cách môi trường đó giữ trạng thái khi dừng hoặc khởi động lại.
 
@@ -112,23 +110,13 @@ Gradle cần JDK/Android SDK đã cấu hình cho project. Nếu vừa sửa FE 
 
 Mật khẩu admin lưu ở dạng băm trong `locker.admin.password-hash`. Khi cần đặt mới, chạy `./scripts/set-admin-password.ps1` và khởi động lại backend; không sửa hash thành mật khẩu rõ. Admin sai 5 lần sẽ khóa đăng nhập 5 phút, khác với giới hạn 3 lần sai PIN trên chip.
 
-### 4.3 Chọn một trong hai cách chạy backend
-
-**Cách A: demo local, không thực hiện vòng thanh toán ZaloPay đầy đủ.**
+### 4.3 Chạy backend
 
 ```powershell
 java -jar backend/target/smart-locker-pcsc-1.0.jar
 ```
 
-**Cách B: demo có ZaloPay sandbox và callback.** Chuẩn bị `cloudflared`, Node.js và Internet, rồi chạy:
-
-```powershell
-./scripts/start-zalopay-sandbox.ps1
-```
-
-Script B đã khởi động backend ở cổng 7816, proxy ở 7817 và tunnel HTTPS; không chạy thêm lệnh `java -jar` ở cửa sổ khác. Nếu backend cũ đang chiếm 7816, dừng đúng phiên backend đó trước. Script không tự tắt tiến trình khác.
-
-Proxy chỉ công khai callback và trang quay về. Android tiếp tục dùng local/LAN/USB, không lấy URL tunnel này làm base URL cho toàn bộ API. Giữ cửa sổ script hoạt động đến khi xử lý xong các đơn demo. URL tunnel thay đổi sau mỗi lần mở lại; thông tin phiên nằm ở `.sandbox/endpoints.json`.
+Chỉ chạy một backend. Luồng SePay dùng truy vấn API nên không cần proxy hoặc tunnel. Điền Merchant ID, Secret Key và public URL theo [hướng dẫn SePay](SEPAY_SANDBOX.md).
 
 Mở:
 
@@ -238,12 +226,12 @@ Với thẻ mới và số dư ban đầu bằng 0, chọn một ví dụ số l
 | Thanh toán thủ công | −10.000 | 90.000 |
 | Thuê tủ S, trả trước giờ đầu | −5.000 | 85.000 |
 | Trả tủ trong giờ tính phí thứ hai | −5.000 | 80.000 |
-| Nhận đơn ZaloPay sandbox 1.000 đồng | +1.000 | 81.000 |
+| Nhận đơn SePay sandbox 1.000 đồng | +1.000 | 81.000 |
 
 Đây là phép tính dự kiến cho đúng chuỗi thao tác, không phải số dư đã đo sẵn. Nếu có thêm thao tác hoặc giá khác mặc định, tính lại từ số dư thực.
 
 1. Vào **Ví trên thẻ**, nạp trực tiếp 100.000 đồng, nhập đúng PIN và chờ kết quả.
-2. Đọc số dư lại; đối chiếu nhật ký, trạng thái `SUCCEEDED`, số dư trước/sau và revision. Nạp trực tiếp là nghiệp vụ demo tại trạm, không gọi ZaloPay.
+2. Đọc số dư lại; đối chiếu nhật ký, trạng thái `SUCCEEDED`, số dư trước/sau và revision. Nạp trực tiếp là nghiệp vụ demo tại trạm, không gọi SePay.
 3. Thanh toán 10.000 đồng bằng PIN; kiểm tra còn 90.000 đồng.
 4. Nếu muốn thử số tiền không hợp lệ hoặc không đủ số dư, ghi nhận bị từ chối và số dư không đổi; không tự coi mọi lỗi đều là sai PIN.
 
@@ -278,26 +266,18 @@ Phần mở rộng, tách khỏi bảng số dư chính: thuê tối đa hai ng�
 
 Làm mới sau khi kiosk đã đọc/đồng bộ chip. App refresh chỉ tải API, không đọc chip từ xa; số dư chưa đồng bộ không được hiểu là 0. Giao diện sáng/tối theo hệ thống, không trình bày một nút đổi theme riêng không tồn tại.
 
-Mở thêm tab **Tài khoản** trên web: đăng nhập, xem thẻ sở hữu, lịch sử phân trang và hướng dẫn đổi PIN lần đầu khi có đúng chip tại trạm. Web tài khoản hiện không có màn hình tạo đơn ZaloPay như Android. Các chức năng sửa hồ sơ/ảnh chip, đổi PIN và dùng ví chip thực hiện tại kiosk; Android không nhập PIN, không đọc NFC/PCSC và không giữ khóa thẻ.
+Mở thêm tab **Tài khoản** trên web: đăng nhập, xem thẻ sở hữu, lịch sử phân trang và hướng dẫn đổi PIN lần đầu khi có đúng chip tại trạm. Web tài khoản hiện không có màn hình tạo đơn SePay như Android. Các chức năng sửa hồ sơ/ảnh chip, đổi PIN và dùng ví chip thực hiện tại kiosk; Android không nhập PIN, không đọc NFC/PCSC và không giữ khóa thẻ.
 
-## 11. Nạp ZaloPay sandbox từ đầu đến cuối
+## 11. Nạp SePay Sandbox từ đầu đến cuối
 
-Thực hiện khi đã chọn cách khởi động B, có Internet, thẻ ACTIVE và ví sandbox chuẩn bị sẵn. Dùng ứng dụng ví thử nghiệm theo [hướng dẫn Test wallets chính thức](https://docs.zalopay.vn/docs/developer-tools/test-instructions/test-wallets/), đã đối chiếu ngày 25/12/2026; lấy bộ cài và quy trình đăng ký từ trang đó, không dùng ví tiền thật để thay môi trường thử.
+1. Android chọn thẻ ACTIVE, tạo đơn 1.000đ và mở trang thanh toán.
+2. Tiếp tục tới SePay, bấm Giả lập thanh toán trên Sandbox.
+3. Trở về app, bấm Kiểm tra đơn để backend xác nhận `PAID/WAITING` qua API xác thực.
+4. Tại kiosk, kết nối đúng thẻ, xác minh phiên và xem khoản chờ nạp.
+5. Nhận tiền bằng PIN, đối chiếu số dư chip và `CREDITED` trên app/admin.
+6. Thử kiểm tra và nhận lại cùng đơn để xác nhận không cộng tiền lần hai.
 
-1. Android chọn đúng thẻ, tạo đơn nạp 1.000 đồng. Ghi nhận mã đơn thật được backend trả về.
-2. Quan sát `PENDING / WAITING`; mở trang thanh toán và người trình diễn tự hoàn tất trong ví sandbox.
-3. Quay về app, bấm kiểm tra đơn. Backend xác minh callback hoặc truy vấn cổng trước khi xác nhận `PAID`.
-4. Khi thấy `PAID / WAITING`, đối chiếu số dư chip: vẫn chưa được cộng 1.000 đồng chỉ từ việc trả tiền online.
-5. Tại kiosk, đặt đúng chip, vào **Ví trên thẻ → Kiểm tra khoản chờ nạp**, nhập PIN và chọn đúng đơn.
-6. Bấm nhận tiền và nhập PIN theo yêu cầu. Bước kiểm tra danh sách và bước ghi tiền có thể yêu cầu xác minh riêng; không hiểu rằng nhập PIN một lần cho phép mọi thao tác sau đó.
-7. Host thực hiện proof RSA và TOPUP; khi đã xác nhận ghi chip, kiểm tra `PAID / CREDITED`, số dư tăng đúng một lần và TOPUP trong lịch sử.
-8. Làm mới Android. Với ví dụ chính, số dư sau đồng bộ là 81.000 đồng.
-9. Tải lại khoản chờ hoặc thử nhận lại cùng đơn: hệ thống phải chặn nhận trùng/không còn đưa đơn đã nhận vào danh sách chờ.
-10. Admin mở **Nạp ZaloPay** để đối chiếu mã đơn, mã cổng và hai nhóm trạng thái.
-
-Lời dẫn: “Thanh toán online và nhận vào chip là hai giai đoạn. Chỉ khi đúng thẻ trở lại trạm và chip xác nhận thì tiền mới thành số dư dùng được trên thẻ.”
-
-Nếu chưa trả được bằng ví sandbox, chỉ ghi nhận đã tạo đơn/chưa thanh toán. Không sửa SQL sang PAID, không tạo callback giả rồi giới thiệu là thanh toán thật của cổng. Nếu có `PROCESSING`, `REVIEW` hoặc nhật ký `UNKNOWN`, dừng thao tác nhận lại và đối soát; không dùng nút nạp thủ công để bù khi chưa biết chip đã ghi hay chưa.
+Trang quay về không làm tăng tiền. Gặp `REVIEW` hoặc nhật ký `UNKNOWN` thì dừng nhận lại và đối soát. Chưa có IPN và API hoàn tiền. Tham khảo [cấu hình SePay Sandbox](SEPAY_SANDBOX.md).
 
 ## 12. Sai PIN, rút cắm và quên PIN
 
@@ -326,7 +306,7 @@ Thực hiện trên thẻ demo sau khi hoàn tất phần chính, hoặc chỉ t
 | Thu hồi/khôi phục | Hoàn tất lượt thuê mở trước; thu hồi đúng chip, kiểm tra bị từ chối, khôi phục khi chưa có thẻ thay thế còn hiệu lực |
 | Ẩn/hiện trong lưu trữ | Thẻ đã thu hồi có thể ẩn khỏi danh sách rồi xem/khôi phục danh sách đã ẩn. Lịch sử không bị xóa |
 | Báo mất/hỏng | Khi không có chip đọc được, admin chỉ đổi quyền chấp nhận ở server. Thẻ không tự bị ghi REVOKED từ xa |
-| Cấp thẻ thay thế | Cần thẻ trắng khác và ID/khóa mới. Không tự chuyển số dư snapshot hoặc đơn ZaloPay chờ của thẻ mất |
+| Cấp thẻ thay thế | Cần thẻ trắng khác và ID/khóa mới. Không tự chuyển số dư snapshot hoặc đơn SePay chờ của thẻ mất |
 | Mô phỏng thời gian | Giải thích +1/+3/+10 giờ ảnh hưởng phí. Reset tủ hủy lượt mở, khôi phục cỡ/giá/offset, giữ lịch sử và không hoàn tiền; không phải reset ví/applet |
 
 Không dùng **Đặt lại trạng thái tủ** để giải quyết một giao dịch tiền chưa rõ kết quả; hệ thống có thể chặn reset khi còn trạng thái chờ đối soát. Nếu đã cấp thẻ thay thế còn hiệu lực cho hồ sơ, không trình bày rằng luôn khôi phục được thẻ cũ song song.
@@ -350,7 +330,7 @@ Không minh họa bảo mật bằng cách in master key, PIN cá nhân hoặc k
 
 ## 15. Bằng chứng nên lưu sau demo
 
-Lưu ảnh hoặc video theo thứ tự: chẩn đoán v5 → cấp phát/chờ đổi PIN → ACTIVE → sửa thông tin/ảnh → nạp/trả → thuê/trả → Android → ZaloPay PAID/WAITING → CREDITED → khóa PIN → phục hồi. Che dữ liệu đăng nhập/PIN khi chia sẻ.
+Lưu ảnh hoặc video theo thứ tự: chẩn đoán v5 → cấp phát/chờ đổi PIN → ACTIVE → sửa thông tin/ảnh → nạp/trả → thuê/trả → Android → SePay PAID/WAITING → CREDITED → khóa PIN → phục hồi. Che dữ liệu đăng nhập/PIN khi chia sẻ.
 
 Ghi ID thẻ và mã đơn của buổi demo. Trong admin đối chiếu snapshot, thời gian đồng bộ, revision, biến động trước/sau và trạng thái thao tác. Nếu xem DB, chỉ SELECT các cột cần cho minh chứng, tránh `SELECT *` từ registry có thông tin quản trị.
 
@@ -387,7 +367,7 @@ Nếu một bước chưa thực hiện được, ghi đúng điểm dừng. K�
 | Đọc ví/hồ sơ bị chặn | Còn yêu cầu đổi PIN, thẻ không ACTIVE, thiếu quyền phiên hoặc hết lượt; đọc lỗi theo ngữ cảnh, không gọi tất cả là sai PIN |
 | PIN `6983` | Hết lượt; dùng phục hồi quản trị trên đúng chip, không cố đăng nhập lại hoặc tháo thẻ để reset |
 | Timeout APDU | JCVM đang pause ở breakpoint, chương trình khác đang giữ reader, hoặc kết nối bị gián đoạn |
-| ZaloPay chưa cấu hình | Dùng cách B, kiểm tra profile sandbox và URL callback; chạy JAR thường không tự tạo tunnel |
+| SePay chưa cấu hình | Điền Merchant ID, Secret Key và public URL trong cấu hình local rồi khởi động lại backend |
 | Trả online xong chưa tăng ví | Kiểm tra PAID, mang đúng chip nhận tại kiosk; đây là hai bước riêng |
 | UNKNOWN/REVIEW | Dừng thử lại lệnh tiền; giữ thẻ và đối soát nhật ký/revision trước |
 | Sai phí so với ví dụ | Kiểm tra giá đã chốt của lượt, số phút thực tế và độ lệch mô phỏng; không sửa tiền cho khớp bài nói |

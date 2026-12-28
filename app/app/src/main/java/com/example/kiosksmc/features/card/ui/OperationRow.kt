@@ -2,7 +2,6 @@
 
 package com.example.kiosksmc.features.card.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,6 +13,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.example.kiosksmc.R
 import com.example.kiosksmc.core.designsystem.Glyph
+import com.example.kiosksmc.core.designsystem.IosPanel
 import com.example.kiosksmc.core.ui.displayTime
 import com.example.kiosksmc.features.card.domain.CardOperation
 
@@ -25,12 +25,7 @@ internal fun OperationRow(operation: CardOperation, visible: Boolean, click: () 
         if (!success) MaterialTheme.colorScheme.onSurfaceVariant
         else if (incoming) MaterialTheme.colorScheme.tertiary
         else MaterialTheme.colorScheme.onSurface
-    Surface(
-        onClick = click,
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = .94f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f)),
-    ) {
+    IosPanel(onClick = click) {
         Row(
             Modifier.fillMaxWidth().padding(17.dp),
             verticalAlignment = Alignment.CenterVertically,

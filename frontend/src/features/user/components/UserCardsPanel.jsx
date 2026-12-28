@@ -200,6 +200,7 @@ export default function UserCardsPanel({ onOpenCard, locker }) {
           payload,
           token,
         );
+        await locker.refreshCard();
         setReload((value) => value + 1);
       },
     });

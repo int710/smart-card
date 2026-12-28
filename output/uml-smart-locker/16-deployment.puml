@@ -18,14 +18,14 @@ node "Chip hoặc JCVM" as C <<executionEnvironment>> {
 node "Điện thoại / emulator" as P {
  artifact "Android APK" as APK
 }
-cloud "ZaloPay sandbox" as Z
+cloud "SePay sandbox" as Z
 W -right-> J : HTTP
 J -right-> D : SQL
 J --> R : PC/SC
 R -right-> CAP : APDU
 APK --> J : API tài khoản
 J --> Z : API cổng
-Z --> J : callback qua proxy\nchỉ route được phép
+APK --> Z : Checkout Sandbox qua HTTPS
 note bottom of C
 CAP build được chưa chứng minh
 đã cài và nghiệm thu thẻ vật lý.

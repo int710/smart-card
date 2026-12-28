@@ -46,6 +46,9 @@ class LockerViewModelTest {
         var loggedOut = false
         var topupCalls = 0
         var topupDelay = 0L
+        var topupStatus = "PAID"
+        var topupUrl: String? = null
+        var lastTopup: TopupOrder? = null
         var mustChangePassword = false
         var passwordChangeCalls = 0
 
@@ -96,8 +99,12 @@ class LockerViewModelTest {
         ): TopupOrder {
             topupCalls++
             delay(topupDelay)
-            return TopupOrder(requestKey, cardId, amount, "PAID", "WAITING", null)
+            return TopupOrder(requestKey, cardId, amount, topupStatus, "WAITING", topupUrl)
+                .also { lastTopup = it }
         }
+
+        override suspend fun refreshTopup(id: String): TopupOrder =
+            requireNotNull(lastTopup).copy(paymentStatus = topupStatus).also { lastTopup = it }
     }
 
     @Test
@@ -232,4 +239,77 @@ class LockerViewModelTest {
             assertTrue(model.state.value.operations.isEmpty())
             assertFalse(model.state.value.submitting)
         }
+
+    @Test
+    fun gatewayIsExplicitAndRejectedOrderCanShowItsErrorWithoutShowingAnotherQr() = runTest(dispatcher) {
+        val repo = FakeRepository().apply { topupStatus = "FAILED" }
+        val model = LockerViewModel(repo)
+        advanceUntilIdle()
+        model.createTopup(100000, "failed")
+        advanceUntilIdle()
+
+        assertEquals("failed", model.state.value.checkoutOrderId)
+        assertFalse(model.state.value.topups.single().canOpenCheckout)
+    }
+
+    @Test
+    fun newPendingOrderOpensQrImmediatelyAndPaidRefreshHidesItsCode() = runTest(dispatcher) {
+        val repo = FakeRepository().apply {
+            topupStatus = "PENDING"
+            topupUrl = "http://localhost:7816/payments/sepay/checkout/11111111-1111-1111-1111-111111111111"
+            topupDelay = 1000
+        }
+        val model = LockerViewModel(repo)
+        advanceUntilIdle()
+        model.createTopup(100000, "new-order")
+        runCurrent()
+        assertTrue(model.state.value.paymentBusy)
+        assertNull(model.state.value.checkoutOrderId)
+        advanceUntilIdle()
+        assertEquals("new-order", model.state.value.checkoutOrderId)
+
+        assertTrue(model.state.value.topups.single().canOpenCheckout)
+        model.dismissCheckout()
+        assertNull(model.state.value.checkoutOrderId)
+        model.showCheckout("new-order")
+        assertEquals("new-order", model.state.value.checkoutOrderId)
+        repo.topupStatus = "PAID"
+        model.refreshTopup("new-order")
+        advanceUntilIdle()
+        assertFalse(model.state.value.topups.single().canOpenCheckout)
+        assertEquals("new-order", model.state.value.checkoutOrderId)
+        model.dismissCheckout()
+        model.showCheckout("new-order")
+        assertNull(model.state.value.checkoutOrderId)
+    }
+
+    @Test
+    fun changingCardOrLoggingOutClearsQrAndDelayedCreateCannotOpenOtherCardsQr() = runTest(dispatcher) {
+        val repo = FakeRepository().apply {
+            topupStatus = "PENDING"
+            topupUrl = "http://localhost:7816/payments/sepay/checkout/11111111-1111-1111-1111-111111111111"
+            topupDelay = 1000
+        }
+        val model = LockerViewModel(repo)
+        advanceUntilIdle()
+        model.createTopup(100000, "old-card-order")
+        runCurrent()
+        model.selectCard("KOS002")
+        advanceUntilIdle()
+        assertNull(model.state.value.checkoutOrderId)
+        model.showCheckout("old-card-order")
+        assertNull(model.state.value.checkoutOrderId)
+        model.createTopup(100000, "current-card-order")
+        advanceUntilIdle()
+        assertEquals("current-card-order", model.state.value.checkoutOrderId)
+        model.selectCard("KOS001")
+        advanceUntilIdle()
+        assertNull(model.state.value.checkoutOrderId)
+        model.showCheckout("old-card-order")
+        assertEquals("old-card-order", model.state.value.checkoutOrderId)
+        model.logout()
+        advanceUntilIdle()
+        assertNull(model.state.value.checkoutOrderId)
+    }
+
 }

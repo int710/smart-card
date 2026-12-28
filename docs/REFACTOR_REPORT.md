@@ -31,17 +31,16 @@ Axios được cập nhật riêng lên 1.22.0 để xử lý cảnh báo depend
 | Format web | Prettier đạt |
 | Frontend | 32/32 bài đạt, Vite production build thành công |
 | Applet simulator | 13/13 bài đạt |
-| Backend | 78 bài đạt, 0 lỗi; 1 bài gọi ZaloPay thật không bật |
+| Backend | 78 bài đạt, 0 lỗi; số liệu lịch sử, chạy lại kiểm thử để xác nhận hiện trạng |
 | PostgreSQL integration | Bao gồm trong backend; chạy schema riêng và migration tới V12 |
 | Android unit | 14/14 bài đạt |
 | Android lint | 0 lỗi, 35 cảnh báo; không tắt detector để vượt qua gate |
 | Android instrumentation | Biên dịch thành công; không chạy trên thiết bị trong đợt này |
 | CAP converter | 0 lỗi, 0 cảnh báo |
-| Proxy sandbox | 1/1 bài đạt |
 
 Sau khi thêm bước dọn bundle cũ, chạy lại Maven package để kiểm tra đóng gói. So sánh nội dung JAR với `frontend/dist`: khớp toàn bộ file, không còn bundle cũ; không chứa module applet, JCardSim, cấu hình local hay package service cũ.
 
-Đã khởi động lại backend sandbox từ JAR và kiểm tra HTTP: kiosk/admin/status trả 200, API user/admin chưa đăng nhập trả 401, JSON sai trả 400 đúng envelope, callback sai trả `return_code=2`, trang return công khai trả 200 và `/admin` qua tunnel bị chặn 404. Không tạo đơn thanh toán mới hoặc ghi dữ liệu xuống chip trong smoke check này.
+Kiểm tra runtime trong báo cáo này là số liệu lịch sử. Luồng thanh toán hiện tại dùng SePay Sandbox và truy vấn API; xem SEPAY_SANDBOX.md để thử lại.
 
 Log local tại `.sandbox/refactor/verify-all.log`, `package-final.log`, `runtime-http-checks.log`. Đây là file sinh trên máy phát triển, không phải dependency của project.
 

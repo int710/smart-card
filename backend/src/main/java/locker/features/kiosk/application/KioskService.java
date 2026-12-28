@@ -165,8 +165,9 @@ public class KioskService {
                         locker.getRate(),
                         "balance",
                         balance.get("balance"));
-            } finally {
+            } catch (RuntimeException error) {
                 quietLogout(ctx);
+                throw error;
             }
         }
     }
@@ -217,8 +218,9 @@ public class KioskService {
                         due,
                         "balance",
                         balance.get("balance"));
-            } finally {
+            } catch (RuntimeException error) {
                 quietLogout(ctx);
+                throw error;
             }
         }
     }

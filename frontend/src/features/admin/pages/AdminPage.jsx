@@ -52,7 +52,7 @@ const sections = [
   ],
   [
     "topups",
-    "Nạp ZaloPay",
+    "Nạp SePay",
     "history",
     "Tra cứu thanh toán và trạng thái nhận tiền vào thẻ.",
   ],

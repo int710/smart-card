@@ -14,7 +14,7 @@ Cập nhật theo mã nguồn ngày **26/12/2026**, applet **v5**. Dành cho ng�
 8. [Đổi PIN và sử dụng kiosk](#8-đổi-pin-và-sử-dụng-kiosk)
 9. [Thuê và trả tủ](#9-thuê-và-trả-tủ)
 10. [Cài và sử dụng Android](#10-cài-và-sử-dụng-android)
-11. [Nạp ZaloPay demo khi chưa có merchant](#11-nạp-zalopay-demo-khi-chưa-có-merchant)
+11. [Nạp tiền SePay Sandbox](#11-nạp-tiền-sepay-sandbox)
 12. [Các chức năng quản trị](#12-các-chức-năng-quản-trị)
 13. [Khởi động và kết thúc mỗi ngày](#13-khởi-động-và-kết-thúc-mỗi-ngày)
 14. [Kiểm thử, cập nhật và build lại](#14-kiểm-thử-cập-nhật-và-build-lại)
@@ -36,8 +36,7 @@ Cập nhật theo mã nguồn ngày **26/12/2026**, applet **v5**. Dành cho ng�
 | PostgreSQL | Lưu hồ sơ, tài khoản, registry thẻ, lịch sử và đơn thanh toán | Luôn cần cho backend |
 | Web kiosk | Kết nối thẻ, PIN, hồ sơ thẻ, ví và thuê/trả tủ | Mở trên máy trạm |
 | Web quản trị | Cấp thẻ, quản lý hồ sơ, tủ, lịch sử và đối soát | Khi làm nghiệp vụ quản trị |
-| Android | Xem thẻ/số dư đồng bộ, lịch sử, tạo đơn nạp ZaloPay | Khi người dùng sử dụng điện thoại |
-| Proxy và tunnel HTTPS | Nhận callback ZaloPay từ Internet | Khi chạy demo ZaloPay bằng script |
+| Android | Xem thẻ/số dư đồng bộ, lịch sử, tạo đơn nạp SePay | Khi người dùng sử dụng điện thoại |
 
 **Chạy backend không tự khởi động Android hay thẻ mô phỏng.** Web đã build được đóng gói trong JAR nên không cần mở thêm Vite khi sử dụng bình thường.
 
@@ -50,7 +49,7 @@ Chip là nơi quyết định số dư. Số dư trên Android là bản đã đ
 | Xem web và đăng nhập tài khoản | PostgreSQL + backend/web đã build |
 | Cấp thẻ, đổi PIN, nạp ví chip, thuê/trả tủ | Thêm JCVM/Java Card và PC/SC |
 | Dùng Android | Thêm APK và kết nối từ điện thoại đến backend |
-| Thanh toán ZaloPay demo trọn luồng | Thêm Internet, cloudflared, ví ZaloPay Sandbox trên điện thoại và đúng thẻ để nhận tiền |
+| Thanh toán SePay demo trọn luồng | Thêm Internet, thẻ ngân hàng test hoặc trang mô phỏng SePay Sandbox và đúng thẻ để nhận tiền |
 
 ### 1.3. Phân biệt các loại mật khẩu
 
@@ -75,7 +74,6 @@ Mật khẩu admin và mật khẩu tài khoản người dùng dài **10–128 
 | JavaCardKit/JCIDE | Khi chạy mô phỏng hoặc build CAP; script mặc định dùng `C:/JavaCardKit` |
 | Android Studio/SDK | Khi build/chạy Android; project khai báo compileSdk 37, targetSdk 36, minSdk 24 |
 | ADB | Khi cài APK/kết nối điện thoại qua USB |
-| cloudflared | Có `cloudflared.exe` trong PATH khi dùng script ZaloPay sandbox |
 
 Mở PowerShell và vào thư mục dự án. Thay đường dẫn nếu máy khác:
 
@@ -91,7 +89,6 @@ Nếu dùng các phần tùy chọn:
 
 ```powershell
 adb version
-cloudflared --version
 ```
 
 Không nhận diện được lệnh thì kiểm tra cài đặt/PATH và mở PowerShell mới. Cấu hình Java Card SDK và Android SDK theo phần riêng bên dưới; chỉ có JDK cho backend chưa đủ để build CAP hoặc Android.
@@ -100,7 +97,7 @@ Không nhận diện được lệnh thì kiểm tra cài đặt/PATH và mở P
 
 ### 3.1. Chuẩn bị PostgreSQL; backend tự tạo database lần đầu
 
-Cài và khởi động dịch vụ PostgreSQL trên máy mới. Bạn chỉ cần cấu hình host/cổng, tên database, username và password ở mục 3.2; với profile mặc định `dev` hoặc `zalopay-sandbox`, backend tự tạo database đích nếu chưa tồn tại, sau đó Flyway tự tạo schema/bảng và 12 ngăn tủ mặc định. Không cần chạy SQL tạo database trước nếu tài khoản PostgreSQL có quyền `CREATEDB`.
+Cài và khởi động dịch vụ PostgreSQL trên máy mới. Bạn chỉ cần cấu hình host/cổng, tên database, username và password ở mục 3.2; với profile mặc định `dev`, backend tự tạo database đích nếu chưa tồn tại, sau đó Flyway tự tạo schema/bảng và 12 ngăn tủ mặc định. Không cần chạy SQL tạo database trước nếu tài khoản PostgreSQL có quyền `CREATEDB`.
 
 Tài khoản `postgres` thường dùng khi cài máy lab có đủ quyền; với tài khoản riêng, người quản trị PostgreSQL cần cấp quyền tạo database hoặc tự tạo database một lần. Backend không tự cài PostgreSQL, không khởi động dịch vụ PostgreSQL và không tự đoán mật khẩu kết nối.
 
@@ -134,7 +131,7 @@ locker.admin.password-hash=
 
 `MAT_KHAU_POSTGRES_CUA_BAN` là chỗ thay thế, không phải mật khẩu mặc định. Nếu PostgreSQL chạy ở host/cổng khác, sửa URL tương ứng. File local đã được Git bỏ qua; không đưa mật khẩu thật vào README hoặc mã nguồn.
 
-Để chạy local chưa có ZaloPay, có thể để trống AppID/keys. Khi demo chưa có merchant riêng, dùng script ở mục 11; không cần tự điền khóa vào frontend hay Android.
+Để chạy local chưa dùng thanh toán, để trống cấu hình SePay. Muốn thử nạp online, xem mục 11 và cấu hình Merchant ID, Secret Key, public URL. Không đưa khóa vào frontend hoặc Android.
 
 ### 3.3. Schema được tạo thế nào?
 
@@ -148,7 +145,7 @@ Không sửa nội dung migration đã áp dụng để cập nhật database đ
 
 Không cần biết mật khẩu admin cũ. Bạn cần quyền truy cập máy backend và file cấu hình đang được backend sử dụng. Thao tác này chỉ đặt lại mật khẩu đăng nhập trang quản trị, không đặt lại mật khẩu PostgreSQL, tài khoản người dùng hoặc PIN thẻ.
 
-**Bước 1 - Dừng backend.** Tại terminal chạy JAR hoặc script ZaloPay, nhấn Ctrl+C và chờ backend dừng. Nếu backend do IDE hoặc service khởi động, dừng đúng tiến trình qua IDE/service đó. Không chạy thêm một backend song song.
+**Bước 1 - Dừng backend.** Tại terminal chạy JAR hoặc Maven, nhấn Ctrl+C và chờ backend dừng. Nếu backend do IDE hoặc service khởi động, dừng đúng tiến trình qua IDE/service đó. Không chạy thêm một backend song song.
 
 **Bước 2 - Mở PowerShell tại root dự án:**
 
@@ -178,7 +175,6 @@ Nhập mật khẩu mới tại lời nhắc `Mật khẩu admin mới (10-128 k
 ```powershell
 # Chọn một trong hai cách, không chạy đồng thời.
 java -jar backend/target/smart-locker-pcsc-1.0.jar
-# Hoặc: ./scripts/start-zalopay-sandbox.ps1 -SkipBuild
 ```
 
 **Bước 5 - Kiểm tra đăng nhập.** Mở `http://localhost:7816/admin`, đăng xuất phiên cũ nếu trình duyệt còn giữ phiên, rồi đăng nhập bằng mật khẩu vừa đặt. Không dùng PIN thẻ hoặc mật khẩu PostgreSQL ở trang này.
@@ -342,13 +338,15 @@ Ký tự tiếng Việt có thể chiếm nhiều byte; 64 byte không đồng n
 Ngay khi bấm **Tạo hồ sơ**, backend tạo cả hồ sơ và tài khoản trong cùng một giao dịch. Admin không nhập lại tên đăng nhập, mật khẩu hoặc xác nhận mật khẩu.
 
 1. Xem khung **Bàn giao tài khoản** xuất hiện sau khi tạo hồ sơ thành công.
-2. Tên đăng nhập lấy từ mã hồ sơ chuyển thành chữ thường, ví dụ mã `U...` có tên đăng nhập tương ứng `u...`.
+2. Tên đăng nhập được tạo từ họ tên viết thường, bỏ dấu và khoảng trắng, ví dụ `Nguyễn Văn An` → `nguyenvanan`; nếu trùng thì thêm số.
 3. Mật khẩu tạm là chuỗi ngẫu nhiên riêng cho tài khoản, không phải mật khẩu mặc định dùng chung.
 4. Bàn giao tên đăng nhập và mật khẩu tạm trực tiếp, riêng tư cho chủ tài khoản. Mật khẩu chỉ hiển thị ở kết quả tạo; danh sách hồ sơ không cho xem lại.
 5. Bấm **Đã bàn giao - ẩn mật khẩu** để xóa mật khẩu khỏi màn hình. Tránh chuyển trang hoặc tải lại trước khi bàn giao xong.
 6. Có thể bấm **Cấp / kiểm tra thẻ** để sang bước cấp chip ngay.
 
 Hồ sơ cũ chưa có tài khoản vẫn có nút **Tạo tài khoản** trong danh sách: bấm một lần để hệ thống tự sinh, không có form nhập tay. Hồ sơ đã có tài khoản sẽ không tạo trùng.
+
+Nếu đã ẩn/chưa bàn giao mật khẩu hoặc người dùng quên mật khẩu, tìm đúng hồ sơ rồi chọn **Cấp lại mật khẩu**. Sau khi xác nhận, khung **Bàn giao tài khoản** hiển thị mật khẩu tạm mới, tên đăng nhập giữ nguyên. Bàn giao riêng cho chủ tài khoản rồi bấm **Đã bàn giao - ẩn mật khẩu**. Mật khẩu cũ và mọi phiên cũ hết hiệu lực; người dùng bắt buộc đổi mật khẩu khi đăng nhập lại. Nếu tiếp tục làm mất kết quả bàn giao, có thể cấp lại lần nữa; chỉ mật khẩu được cấp gần nhất còn hiệu lực. Chức năng này không thay đổi PIN thẻ hoặc số dư.
 
 ### 7.2.1. Người dùng đổi mật khẩu trong lần đăng nhập đầu
 
@@ -390,10 +388,10 @@ Thẻ đang chờ đổi PIN chưa được dùng các chức năng bình thư�
 
 ### 8.2. Đọc và cập nhật thông tin
 
-1. Vào **Thông tin thẻ**, xác minh PIN theo yêu cầu và đọc dữ liệu.
+1. Kết nối thẻ và xác minh PIN một lần, rồi vào **Thông tin thẻ** để đọc dữ liệu. Thẻ dùng PIN mặc định phải đổi PIN trước.
 2. Kiểm tra ID, họ tên, ngày sinh, thông tin liên hệ, ảnh và số dư được trả về.
 3. Khi cần sửa, chỉ cập nhật các trường được cho phép: quê quán, điện thoại và email.
-4. Nhập PIN xác nhận lưu, sau đó đọc lại để đối chiếu.
+4. Lưu bằng phiên đã xác minh; không hỏi lại PIN. Backend đọc lại chip để đối chiếu.
 
 ID, mã hồ sơ, họ tên và ngày sinh được khóa sau cấp phát. Ảnh có luồng cập nhật riêng; dữ liệu ảnh ghi xuống chip phải là JPEG tối đa 4.096 byte. Giao diện có xử lý ảnh đầu vào, nhưng vẫn phải chờ kết quả lưu và đọc lại để xác nhận.
 
@@ -402,11 +400,11 @@ Khi cập nhật đồng thời các trường liên hệ, dùng dữ liệu ng�
 ### 8.3. Ví trên thẻ
 
 1. Vào **Ví trên thẻ**.
-2. Đọc số dư bằng PIN khi được yêu cầu.
+2. Xem số dư bằng phiên đã xác minh khi kết nối, không nhập lại PIN.
 3. Để thực hành nạp trực tiếp, nhập số tiền, chọn nạp, nhập PIN và chờ kết quả.
 4. Để thanh toán thủ công, nhập số tiền cần trừ, xác nhận bằng PIN và đọc lại số dư.
 
-Nạp trực tiếp là nghiệp vụ demo tại trạm, không chứng minh đã thu tiền qua ZaloPay. Khi giao dịch báo chưa rõ kết quả, kiểm tra lịch sử và trạng thái đối soát trước khi lặp lại.
+Nạp trực tiếp là nghiệp vụ demo tại trạm, không chứng minh đã thu tiền qua SePay. Khi giao dịch báo chưa rõ kết quả, kiểm tra lịch sử và trạng thái đối soát trước khi lặp lại.
 
 ### 8.4. Sai hoặc quên PIN
 
@@ -431,7 +429,7 @@ Mỗi thẻ được có tối đa **2 ngăn đang mở lượt thuê** cùng l�
 
 1. Dùng đúng thẻ đã thuê, chọn ngăn của mình.
 2. Xem thời gian thuê, tổng phí, khoản đã trả và phí thu thêm.
-3. Xác nhận bằng PIN theo yêu cầu.
+3. Luôn nhập PIN xác nhận lấy đồ, kể cả không phát sinh phí bổ sung. Nếu có phí, cùng lần xác nhận này cho phép thanh toán khoản thu thêm.
 4. Khi giao dịch thành công, thực hiện minh họa lấy đồ/đóng cửa.
 5. Kiểm tra ngăn trở lại trống, lượt thuê hoàn tất và số dư sau giao dịch.
 
@@ -504,93 +502,25 @@ Kết nối Wi-Fi cần backend truy cập được qua LAN và firewall cho ph�
 | Thẻ | Xem các thẻ sở hữu, chi tiết, trạng thái và sao chép ID |
 | Lịch sử | Lọc hoạt động/biến động ví/nạp/thanh toán, tải thêm và xem chi tiết |
 | Cá nhân | Xem hồ sơ tài khoản, hướng dẫn, cấu hình máy chủ và đăng xuất |
-| Nạp online | Tạo đơn ZaloPay, mở thanh toán và kiểm tra đơn |
+| Nạp online | Tạo đơn SePay, mở thanh toán và kiểm tra đơn |
 
 Đổi máy chủ làm mất phiên đăng nhập cũ. Khi app báo chưa đồng bộ, đưa thẻ về trạm đọc/đồng bộ trước rồi làm mới app. Số dư chưa đồng bộ không phải số dư 0.
 
-Tab **Tài khoản** trên web cũng cho đăng nhập xem các thẻ và lịch sử của mình; hiện không có màn hình tạo đơn ZaloPay như Android. Các việc ghi chip, đổi PIN, sửa ảnh/hồ sơ thẻ và nhận tiền vào chip thực hiện tại kiosk.
+Tab **Tài khoản** trên web cũng cho đăng nhập xem các thẻ và lịch sử của mình; hiện không có màn hình tạo đơn SePay như Android. Các việc ghi chip, đổi PIN, sửa ảnh/hồ sơ thẻ và nhận tiền vào chip thực hiện tại kiosk.
 
-## 11. Nạp ZaloPay demo khi chưa có merchant
+## 11. Nạp tiền SePay Sandbox
 
-### 11.1. Chuẩn bị
+Cấu hình Merchant ID, Secret Key và địa chỉ backend theo [SePay Sandbox](SEPAY_SANDBOX.md). Dùng tài khoản Cổng thanh toán Sandbox riêng; khóa chỉ lưu ở backend. Không cần proxy hoặc tunnel cho cơ chế truy vấn.
 
-Dự án có profile dùng merchant thử nghiệm công khai **AppID 2554**, theo [hướng dẫn ZaloPay, mục merchant dùng thử](https://developer.zalopay.vn/v2/start/). Không cần merchant riêng để bắt đầu demo bằng bộ cấu hình này. Chỉ dùng môi trường sandbox và tiền thử nghiệm.
+1. Chạy backend bình thường, mở Android và chọn thẻ ACTIVE đã đổi PIN mặc định.
+2. Tạo đơn 1.000đ, bấm **Mở trang thanh toán**, tiếp tục tới SePay và dùng **Giả lập thanh toán** trên Sandbox.
+3. Quay lại app, bấm **Kiểm tra đơn**. Backend xác thực API SePay, kiểm tra mã đơn, VND, số tiền và giao dịch `PAYMENT/APPROVED` trong đơn `CAPTURED` rồi mới ghi `PAID`.
+4. Mang đúng thẻ đến kiosk, xác minh phiên, chọn khoản chờ và nhập PIN để nhận tiền vào chip.
+5. Đối chiếu số dư, nhật ký và trạng thái `CREDITED`.
 
-Cần:
+`PENDING` là chưa xác nhận, `PAID/WAITING` là đã thanh toán nhưng chưa ghi chip, `PAID/CREDITED` là đã hoàn tất. `FAILED` là cổng xác nhận hủy/thất bại. `PROCESSING/REVIEW` cần đối soát, không nạp bù hoặc sửa SQL. Trang quay về không xác nhận thanh toán. Hiện dùng truy vấn định kỳ hoặc nút kiểm tra, chưa có IPN/webhook và API hoàn tiền. Sandbox mô phỏng tiền, không thu tiền thật.
 
-- Node.js, Java, Maven, dependency frontend đã cài, PostgreSQL đã cấu hình.
-- `cloudflared.exe` trong PATH và Internet.
-- Thẻ ACTIVE đã đổi PIN, gắn đúng tài khoản Android.
-- Ví **ZaloPay Sandbox** trên điện thoại thật theo [hướng dẫn ví thử nghiệm chính thức](https://docs.zalopay.vn/docs/developer-tools/test-instructions/test-wallets/).
-
-Đăng ký/đăng nhập ví sandbox, làm bước xác minh nếu ứng dụng yêu cầu và nạp tiền thử theo tài liệu chính thức. Hướng dẫn bắt đầu công bố OTP thử nghiệm `111111`. Tài khoản ví Sandbox, tài khoản Smart Locker và merchant là ba khái niệm riêng.
-
-### 11.2. Chạy backend với tunnel
-
-Dừng phiên backend local cũ bằng Ctrl+C ở đúng cửa sổ, rồi chạy từ root:
-
-```powershell
-./scripts/start-zalopay-sandbox.ps1
-```
-
-Script tự build web, chạy Maven package, mở proxy 7817, tạo tunnel HTTPS và chạy backend 7816 với cấu hình sandbox/URL mới. Nếu vừa build xong và muốn dùng artifact đó:
-
-```powershell
-./scripts/start-zalopay-sandbox.ps1 -SkipBuild
-```
-
-Giữ terminal mở. Không chạy thêm một backend khác trên 7816. Script báo lỗi nếu 7816/7817 đã bị chiếm; không tự tắt ứng dụng khác.
-
-Chỉ callback và trang quay về được công khai qua tunnel. Android vẫn dùng địa chỉ local/LAN/USB ở mục 10, **không lấy URL tunnel làm base URL toàn bộ API**. URL phiên được ghi tại `.sandbox/endpoints.json` và thay đổi sau mỗi lần chạy.
-
-Chạy JAR thông thường hoặc chỉ bật profile sandbox chưa tự tạo hai URL HTTPS. Khi thiếu cấu hình, ZaloPay sẽ báo chưa sẵn sàng; dùng script thay vì nhập URL minh họa `YOUR_PUBLIC_BACKEND`.
-
-### 11.3. Thanh toán và nhận tiền vào thẻ
-
-1. Trên Android, đăng nhập tài khoản sở hữu thẻ, chọn đúng thẻ ACTIVE.
-2. Tạo đơn thử **1.000đ**, ghi nhận mã đơn.
-3. Bấm **Mở thanh toán**, thực hiện thanh toán bằng ví Sandbox.
-4. Quay lại Smart Locker và bấm **Kiểm tra đơn**.
-5. Khi đơn đã thanh toán, mang **đúng thẻ của đơn** đến kiosk.
-6. Vào **Ví trên thẻ → Kiểm tra khoản chờ nạp**, nhập PIN và chọn đơn.
-7. Bấm nhận tiền, nhập PIN theo yêu cầu và giữ thẻ kết nối đến khi hoàn tất.
-8. Đọc lại số dư chip, làm mới Android và đối chiếu đơn đã nhận.
-
-Thanh toán online thành công **chưa tự cộng vào chip**. Bước nhận tại trạm mới ghi tiền lên chip. Danh sách khoản chờ và bước nhận có thể yêu cầu PIN riêng.
-
-### 11.4. Hiểu trạng thái
-
-| Nhóm | Trạng thái | Ý nghĩa |
-|---|---|---|
-| Thanh toán | `PENDING` | Đang chờ xác nhận kết quả từ cổng |
-| Thanh toán | `PAID` | Backend đã xác nhận thanh toán |
-| Thanh toán | `FAILED` | Đơn đã được ghi nhận thất bại |
-| Nhận vào chip | `WAITING` | Chưa nhận; chỉ nhận khi thanh toán đã PAID |
-| Nhận vào chip | `PROCESSING` | Đang xử lý ghi thẻ |
-| Nhận vào chip | `CREDITED` | Đã xác nhận nhận vào chip |
-| Nhận vào chip | `REVIEW` | Cần đối soát vì chưa rõ kết quả |
-
-`PAID / WAITING` nghĩa là đã trả online, chưa vào chip. `PAID / CREDITED` nghĩa là đã hoàn tất cả hai bước. Không nhận lại hoặc nạp bù khi đang `PROCESSING/REVIEW` mà chưa xác định chip đã ghi hay chưa. Không sửa SQL hoặc giả callback để biến đơn thử thành đã thanh toán.
-
-### 11.5. Kiểm tra API mà chưa thanh toán
-
-Khi tunnel đang chạy, mở PowerShell khác tại root:
-
-```powershell
-$endpoints = Get-Content .sandbox/endpoints.json -Raw | ConvertFrom-Json
-$env:ZALOPAY_CALLBACK_URL = $endpoints.callbackUrl
-$env:ZALOPAY_RETURN_URL = $endpoints.returnUrl
-$env:ZALOPAY_RUN_SANDBOX_TEST = 'true'
-try {
-    mvn.cmd -B '-Dtest=ZaloPaySandboxSmokeTest' '-Dsurefire.failIfNoSpecifiedTests=false' test
-} finally {
-    Remove-Item Env:ZALOPAY_RUN_SANDBOX_TEST -ErrorAction SilentlyContinue
-    Remove-Item Env:ZALOPAY_CALLBACK_URL -ErrorAction SilentlyContinue
-    Remove-Item Env:ZALOPAY_RETURN_URL -ErrorAction SilentlyContinue
-}
-```
-
-Bài kiểm tra tạo đơn probe 1.000đ và truy vấn trên cổng sandbox thật, không liên kết tài khoản/thẻ của hệ thống. **Không thanh toán đơn probe.** Kết quả ở `backend/target/zalopay-sandbox-probe.json`. Kiểm tra này không thay cho thử thanh toán ví → callback → nhận vào thẻ.
+Liên kết checkout của backend hết hạn sau 15 phút; QR do trang SePay hiển thị. Hết thời hạn mở liên kết không tự kết luận thanh toán thất bại.
 
 ## 12. Các chức năng quản trị
 
@@ -603,7 +533,7 @@ Bài kiểm tra tạo đơn probe 1.000đ và truy vấn trên cổng sandbox th
 | Lưu trữ thẻ | Xem thông tin đồng bộ, thao tác, trạng thái và lịch sử thẻ |
 | Cấp phát thẻ | Chẩn đoán, cấp/tiếp tục cấp đúng chip |
 | Mô phỏng hệ thống | Tăng giờ thử nghiệm và đặt lại trạng thái tủ |
-| Nạp ZaloPay | Tra cứu đơn, kiểm tra thanh toán/nhận tiền |
+| Nạp SePay | Tra cứu đơn, kiểm tra thanh toán/nhận tiền |
 
 Các nghiệp vụ thẻ cần lưu ý:
 
@@ -622,7 +552,7 @@ Xem kỹ thông báo xác nhận trước thao tác hủy/thu hồi/reset. Đăn
 
 1. Bật máy, kiểm tra dịch vụ PostgreSQL và cấu hình local. Máy mới chưa có database được backend tự khởi tạo theo mục 3.
 2. Nếu dùng mô phỏng, mở đúng project JCIDE và instance cần sử dụng; bật PC/SC, cho JCVM chạy.
-3. Chọn **một** cách chạy: JAR local ở mục 5 hoặc script ZaloPay ở mục 11.
+3. Chạy một backend bằng JAR ở mục 5 hoặc Maven trong IDE.
 4. Mở kiosk và `/admin` khi cần quản trị.
 5. Chọn reader, kết nối thẻ, kiểm tra ID và trạng thái trước thao tác.
 6. Nếu dùng Android, mở app, kiểm tra máy chủ, thiết lập lại ADB reverse nếu cần và đăng nhập.
@@ -633,10 +563,9 @@ Không cần tạo lại database, hồ sơ, tài khoản hoặc cấp lại th�
 
 1. Hoàn tất lượt thuê và thao tác ghi thẻ đang chạy. Ghi lại mã đơn/thẻ nếu còn cần đối soát.
 2. Kết thúc xác minh/ngắt reader theo giao diện, đăng xuất Android và admin.
-3. Dùng Ctrl+C tại terminal chạy backend hoặc script sandbox. Script sandbox dọn proxy/tunnel do nó tạo.
+3. Dùng Ctrl+C tại terminal đang chạy backend.
 4. Lưu trạng thái JCVM theo khả năng môi trường nếu cần dùng lại; giữ database và cấu hình local.
 
-Dừng tunnel khi còn đơn thanh toán có thể làm callback/redirect của đơn đó không truy cập được. Sau khi chạy lại, dùng kiểm tra đơn để backend truy vấn cổng, thay vì mặc định đơn cũ thất bại.
 
 ## 14. Kiểm thử, cập nhật và build lại
 
@@ -646,11 +575,10 @@ Dừng tunnel khi còn đơn thanh toán có thể làm callback/redirect của 
 npm.cmd --prefix frontend test
 npm.cmd --prefix frontend run format:check
 node scripts/check-architecture.mjs
-node --test scripts/zalopay-public-proxy.test.mjs
 mvn.cmd -B test
 ```
 
-Các bài tích hợp PostgreSQL và bài gọi ZaloPay thật cần bật riêng. Không suy ra mọi kiểm thử đã chạy khi Maven có bài bị bỏ qua.
+Các bài tích hợp PostgreSQL cần bật riêng. Không suy ra mọi kiểm thử đã chạy khi Maven có bài bị bỏ qua.
 
 Script kiểm tra tổng hợp:
 
@@ -730,10 +658,8 @@ Không restore đè database đang vận hành để thử nghiệm. Mất datab
 | PIN `6983`/hết lượt | Dùng luồng admin đặt lại PIN trên đúng chip; rút cắm không cấp lại lượt |
 | Android không đăng nhập/kết nối | Kiểm tra base URL, backend, ADB reverse/LAN, firewall; debug HTTP và release HTTPS |
 | Số dư Android chưa thay đổi | Đọc/đồng bộ chip tại kiosk trước rồi refresh; app không đọc chip từ xa |
-| ZaloPay chưa sẵn sàng | Chạy script sandbox, kiểm tra tunnel/profile và hai URL HTTPS; JAR local không tự tạo tunnel |
-| cloudflared không chạy/tunnel lỗi | Kiểm tra PATH, Internet, log `.sandbox/tunnel.log` và `.sandbox/tunnel-out.log` |
+| SePay chưa sẵn sàng | Kiểm tra Merchant ID, Secret Key và public URL trong cấu hình local, sau đó khởi động lại backend |
 | Đã trả online nhưng ví chip chưa tăng | Kiểm tra `PAID / WAITING`, nhận bằng đúng chip/PIN tại trạm |
-| Đơn chưa nhận được callback | Bấm kiểm tra đơn để backend truy vấn cổng; kiểm tra tunnel của phiên tạo đơn |
 | `UNKNOWN`, `REVIEW` hoặc tiền chưa rõ | Giữ ID thẻ/mã đơn, ngừng thử lại lệnh tiền và đối chiếu lịch sử/revision |
 | Phí khác ví dụ | Kiểm tra giá đã chốt, phút thực tế và offset mô phỏng |
 
@@ -769,7 +695,7 @@ Chuẩn bị một hồ sơ mới và thẻ thử nghiệm trắng. Đây là k�
 
 Nếu muốn trình diễn sai PIN, làm sau chuỗi chính để tránh khóa thẻ giữa buổi. Nếu chưa thanh toán được ví sandbox, ghi rõ đã dừng ở tạo/truy vấn đơn, không báo hoàn tất bước 11–13.
 
-Ngày 26/12/2026 đã kiểm tra tạo/truy vấn đơn trên cổng sandbox và callback sai chữ ký qua tunnel; chưa nghiệm thu cùng một lần thanh toán ví trên điện thoại → callback hợp lệ → nhận tiền lên chip thật. Xem chi tiết bằng chứng tại [ZALOPAY_SANDBOX.md](ZALOPAY_SANDBOX.md).
+Đã kiểm tra riêng việc mô phỏng và truy vấn SePay Sandbox; kiểm thử nhận tiền lên chip thật cần thực hiện với đúng thẻ tại trạm.
 
 ## 18. Tra cứu nhanh
 
@@ -781,7 +707,6 @@ Ngày 26/12/2026 đã kiểm tra tạo/truy vấn đơn trên cổng sandbox và
 | Build web | `npm.cmd --prefix frontend run build` |
 | Build backend/workspace | `mvn.cmd -B package` |
 | Chạy local | `java -jar backend/target/smart-locker-pcsc-1.0.jar` |
-| Chạy ZaloPay demo | `./scripts/start-zalopay-sandbox.ps1` |
 | Đặt/reset mật khẩu admin | `./scripts/set-admin-password.ps1` rồi khởi động lại backend |
 | Chuẩn bị JCIDE | `./jcide-applet/prepare-jcide.ps1` |
 | Build CAP | `./jcide-applet/build.ps1 -CardKit C:/JavaCardKit` |
@@ -796,9 +721,13 @@ Ngày 26/12/2026 đã kiểm tra tạo/truy vấn đơn trên cổng sandbox và
 - [JCIDE](../jcide-applet/README.md): source, junction, AID và CAP.
 - [Luồng hồ sơ/tài khoản/thẻ](../backend/USER_CARD_FLOW.md): quy trình và API liên quan.
 - [Android](../app/README.md): cấu hình app và kiểm thử.
-- [ZaloPay Sandbox](ZALOPAY_SANDBOX.md): vận hành sandbox và kết quả kiểm tra.
+- [SePay Sandbox](SEPAY_SANDBOX.md): vận hành sandbox và kết quả kiểm tra.
 - [Kiến trúc](ARCHITECTURE.md): tổ chức mã nguồn và ranh giới các thành phần.
 
 ### 18.3. Ranh giới của bản demo
 
 Các lệnh trong hướng dẫn ưu tiên môi trường local/dev và sandbox. Không dùng profile dev, merchant thử nghiệm hay APK debug để vận hành tiền thật. Khi triển khai thật cần cấu hình prod, HTTPS, thông tin merchant được cấp riêng, thiết bị và quy trình vận hành được nghiệm thu. Profile prod có kiểm tra cấu hình riêng; hướng dẫn này không thay thế quy trình triển khai production.
+
+### Tự kết thúc phiên PIN tại kiosk
+
+Sau **2 phút không thao tác**, kiosk đóng cửa sổ PIN/giao dịch đang chờ, xóa hồ sơ, ảnh và số dư đang hiển thị, đồng thời hủy xác minh trên chip. Muốn dùng tiếp, xác minh PIN lại. Tự tải trạng thái/tủ không kéo dài phiên. Giao dịch đang thực hiện được hoàn tất, không tự hủy hoặc gửi lại. Đăng nhập tài khoản/admin có phiên riêng. Quản trị có thể cấu hình thời gian bằng `LOCKER_PIN_IDLE_TIMEOUT_SECONDS` (mặc định 120 giây).

@@ -192,7 +192,7 @@ fun LockerApp(state: LockerUiState, actions: LockerActions) {
                         "Ứng dụng giúp bạn theo dõi thẻ, số dư đã đồng bộ và lịch sử giao dịch bằng tài khoản được quản trị viên cấp."
                     )
                     Text(
-                        "Bạn có thể thanh toán nạp tiền qua ZaloPay trên app. Sau đó mang đúng thẻ đến trạm và xác minh PIN để nhận tiền vào chip. Đổi PIN, ảnh hoặc thông tin thẻ thực hiện tại trạm."
+                        "Bạn có thể thanh toán nạp tiền qua SePay trên app. Sau đó mang đúng thẻ đến trạm và xác minh PIN để nhận tiền vào chip. Đổi PIN, ảnh hoặc thông tin thẻ thực hiện tại trạm."
                     )
                     Text(
                         "Mật khẩu đăng nhập ứng dụng khác với PIN thẻ. App không yêu cầu nhập PIN và không lưu khóa mật mã của thẻ."

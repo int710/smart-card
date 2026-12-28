@@ -16,6 +16,7 @@ import com.example.kiosksmc.app.contract.LockerUiState
 import com.example.kiosksmc.core.designsystem.theme.KioskSMCTheme
 import com.example.kiosksmc.features.card.domain.CardOperation
 import com.example.kiosksmc.features.card.domain.LockerCard
+import com.example.kiosksmc.features.payment.domain.TopupOrder
 import com.example.kiosksmc.features.user.domain.UserProfile
 import java.io.File
 import org.junit.Assert.*
@@ -110,6 +111,29 @@ class LockerAppTest {
         compose.onNodeWithText("97.500đ").assertIsDisplayed()
         compose.onNodeWithContentDescription("Ẩn số dư").performClick()
         compose.onNodeWithText("97.500đ").assertDoesNotExist()
+    }
+
+    @Test
+    fun checkoutShowsSePayLinkAndRemovesItAfterCancellation() {
+        val order = TopupOrder("demo-order", "KOS261211001", 100000, "PENDING", "WAITING",
+            "http://localhost:7816/payments/sepay/checkout/11111111-1111-1111-1111-111111111111",
+            expiresAtMs = System.currentTimeMillis() + 600000)
+        val state = mutableStateOf(authenticatedState().copy(
+            topups = listOf(order), checkoutOrderId = order.id))
+        compose.setContent { KioskSMCTheme(darkTheme = false) { LockerApp(state.value, Actions()) } }
+        compose.onNodeWithText("Mở trang thanh toán").assertIsDisplayed()
+        compose.onNodeWithText("SePay Sandbox").assertIsDisplayed()
+        compose.onNode(isDialog()).captureToImage().asAndroidBitmap().let {
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            File(context.getExternalFilesDir("screenshots"), "checkout.png").outputStream().use { out ->
+                it.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+            }
+        }
+        compose.runOnIdle {
+            state.value = state.value.copy(topups = listOf(order.copy(paymentStatus = "FAILED", orderUrl = null)))
+        }
+        compose.onNodeWithText("Mở trang thanh toán").assertDoesNotExist()
+        compose.onNode(hasText("Thanh toán đã hủy / thất bại") and hasAnyAncestor(isDialog())).assertIsDisplayed()
     }
 
     @Test

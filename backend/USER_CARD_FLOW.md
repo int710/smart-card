@@ -26,12 +26,12 @@ Trang chủ chia 4 tab: Thuê & trả tủ, Thông tin thẻ, Ví trên thẻ, T
 
 1. Quét thẻ và xác minh PIN; trạm đọc thông tin trực tiếp từ chip.
 2. Trong Thông tin thẻ, trường định danh luôn disabled. Ba trường quê quán/điện thoại/email chỉ mở khi đã xác minh và đọc được hồ sơ.
-3. Nhập đủ ba trường (chuỗi rỗng để xóa trường tùy chọn), nhập PIN xác nhận rồi lưu.
-4. Backend kiểm tra danh sách field, định dạng, giới hạn byte, phiên bản firmware và xác minh PIN trực tiếp với chip.
+3. Nhập đủ ba trường (chuỗi rỗng để xóa trường tùy chọn) rồi lưu bằng phiên đã xác minh, không nhập lại PIN.
+4. Backend kiểm tra danh sách field, định dạng, giới hạn byte, phiên bản firmware và trạng thái phiên PIN trên chip.
 5. INS 16 ghi cả ba trường và revision trong một Java Card transaction; sau đó backend đọc lại dữ liệu chip rồi cập nhật bản lưu SQL. Không ghi hồ sơ tài khoản.
-6. Backend đóng phiên PIN trong finally. UI xóa dữ liệu nhạy cảm và khóa lại form; cần xác minh PIN để đọc lần nữa.
+6. Giữ phiên đã xác minh sau đọc/lưu và sau giao dịch thành công. Rút/ngắt/đổi thẻ hoặc kết thúc xác minh sẽ cần xác minh lại; lỗi giao dịch có thể đóng phiên.
 
-PUT /api/profile tại trạm và hai alias cập nhật của tài khoản hiện có đều dùng chung quy tắc `pin`, `quequan`, `phone`, `email`; field ngoài danh sách bị từ chối. Đăng nhập tài khoản không thay cho thẻ/PIN. Tab tài khoản chỉ xem dữ liệu đã đồng bộ và hướng dẫn về tab Thông tin thẻ khi muốn sửa.
+PUT /api/profile tại trạm và hai alias cập nhật của tài khoản hiện có đều dùng chung quy tắc `quequan`, `phone`, `email`; field ngoài danh sách bị từ chối. Đăng nhập tài khoản không thay cho thẻ/PIN. Tab tài khoản chỉ xem dữ liệu đã đồng bộ và hướng dẫn về tab Thông tin thẻ khi muốn sửa.
 
 Chữ ký hồ sơ cấp phát dùng quê quán tại lúc phát hành (`issued_hometown`), tách khỏi quê quán hiện hành đọc từ chip. Migration V7 sao lưu giá trị cũ để thay đổi quê quán hợp lệ không gây lỗi chữ ký. Đây là HMAC bản lưu, không phải bằng chứng xác thực mật mã chip.
 
@@ -49,13 +49,13 @@ Khóa/mở khóa/thu hồi/khôi phục/reset PIN vẫn dùng khóa quản trị
 
 ## Kiểm chứng và phạm vi
 
-Bộ kiểm thử backend/API đạt, gồm validation field/UTF-8, chặn thiếu thẻ, chặn firmware cũ trước ghi, ghi/đọc lại chip giả lập, đóng phiên PIN, quyền chủ sở hữu, chữ ký sau đổi quê quán và migration. PostgreSQL test dùng schema riêng và tự dọn. Frontend build và converter CAP thành công (0 errors, 0 warnings). Những kiểm thử này không thay thế thử nghiệm trên thẻ phần cứng thật.
+Bộ kiểm thử backend/API đạt, gồm validation field/UTF-8, chặn thiếu thẻ, chặn firmware cũ trước ghi, ghi/đọc lại chip giả lập, tái sử dụng và kết thúc phiên PIN, quyền chủ sở hữu, chữ ký sau đổi quê quán và migration. PostgreSQL test dùng schema riêng và tự dọn. Frontend build và converter CAP thành công (0 errors, 0 warnings). Những kiểm thử này không thay thế thử nghiệm trên thẻ phần cứng thật.
 
 Android và API dành riêng cho Android nằm ngoài phạm vi. PC/SC hiện chưa có secure messaging và backend dùng một phiên đầu đọc chung; chưa phải thiết kế nhiều trạm độc lập.
 
 ## Modal PIN và bàn phím mô phỏng
 
-- Các thao tác đọc thông tin, xem số dư, lưu thay đổi, nạp/thanh toán, kích hoạt và đổi PIN mở modal có bước quét thẻ và bàn phím số. Gửi/lấy đồ dùng cùng bàn phím trong modal giao dịch.
+- Nhập PIN khi kết nối thẻ, thanh toán, nạp tiền (gồm nhận SePay) và lấy đồ. Đọc/sửa hồ sơ, ảnh, xem số dư và xem khoản chờ dùng phiên đã xác minh. Mọi lần lấy đồ đều yêu cầu PIN mới trong request, kể cả khi không thu thêm phí. Đổi PIN mặc định bắt buộc trước khi mở chức năng; đổi PIN chủ động vẫn cần PIN hiện tại và PIN mới.
 - Không có ô nhập PIN bằng bàn phím máy tính hoặc dán. Bấm mỗi phím số thêm đúng một số; ⌫ xóa một số, Xóa hết xóa toàn bộ. Hiển thị rõ số chữ số, không vẽ PIN giả khi đang rỗng.
 - Enter/Space không kích hoạt lặp lại phím số đang focus. Đang gửi yêu cầu thì khóa phím, xác nhận và hủy; có chốt chặn gửi lặp ngay cả trước khi React render trạng thái mới.
 - Đóng/mở modal, đổi thẻ hoặc đổi bước thì bàn phím được xóa. PIN mới phải khác PIN hiện tại và xác nhận khớp; mã kích hoạt gồm 6 số.
@@ -88,3 +88,22 @@ Fixture `/tests/locker-motion.html` chỉ chạy trong Vite dev, dùng API adapt
 ## AES/RSA và ảnh — phiên bản4
 
 Thiết kế, lý thuyết, cấu trúc record, APDU, giới hạn và kết quả demo JCVM được trình bày tại [SMART_CARD_AES_RSA_PLAN.md](SMART_CARD_AES_RSA_PLAN.md). Đã chạy cấp thẻ, ảnh AES, đổi/reset PIN, RSA nạp/thanh toán và quản trị trên JCVM thực. Chưa có secure messaging/xác thực terminal; chưa phải ví tiền thật production.
+
+## Hợp đồng API cho phiên PIN tại trạm
+
+- `POST /api/pin/verify`: nhận `{pin}` khi mở phiên; không lưu hay tự phát lại PIN trên trình duyệt.
+- `PUT /api/profile`: chỉ `{quequan,phone,email}`; `PUT /api/profile/photo`: chỉ `{anh}`. Đều đòi phiên PIN còn hiệu lực của thẻ đang cắm và vẫn ghi/đọc lại từ chip.
+- `POST /api/user/cards/{id}/sync` và `/api/admin/cards/sync-connected`: body `{}`, dùng phiên có sẵn, giữ kiểm tra owner/admin và đúng thẻ.
+- `POST /api/wallet/topups/pending`: chỉ `{cardId}`, cần phiên đã xác minh của đúng thẻ; `/claim` tiếp tục nhận `{cardId,pin}` cho từng lần nạp.
+- Nạp/thanh toán trực tiếp, thuê tủ và mọi lần lấy đồ đều xác minh PIN trong request giao dịch. Backend kiểm tra đúng chủ thẻ, PIN rồi mới bắt đầu trả tủ; phí bằng 0 không gửi lệnh trừ tiền nhưng vẫn cần PIN.
+- Applet, số vòng PBKDF2, AES và chứng minh RSA không thay đổi; không cần nạp CAP mới cho thay đổi luồng phiên này.
+
+### Hết hạn phiên do không thao tác
+
+Mặc định **120 giây**, cấu hình bằng `LOCKER_PIN_IDLE_TIMEOUT_SECONDS` hoặc `locker.pcsc.pin-idle-timeout-seconds` (1–3600 giây). Đây là phiên PIN của thẻ, độc lập phiên đăng nhập tài khoản/admin.
+
+- Backend dùng đồng hồ đơn điệu, kiểm tra hạn trước APDU và có tác vụ mỗi giây gửi INS05 khi hết hạn. Không xác nhận được logout thì ngắt kết nối để buộc xác minh lại. Tác vụ lập lịch có hai luồng để kiểm tra hết hạn không chờ truy vấn cổng thanh toán.
+- Đọc trạng thái/đầu đọc và tự tải sơ đồ tủ không gia hạn phiên. Thao tác đọc/ghi dữ liệu có bảo vệ và tương tác người dùng mới gia hạn.
+- `pinSession` trong phản hồi/status chứa `id`, `idleTimeoutMs`, `remainingMs`; không chứa PIN. `POST /api/pin/activity` nhận `{cardId,sessionId}`, chỉ gia hạn đúng phiên còn hiệu lực. Yêu cầu cũ không mở lại được phiên đã hết hạn.
+- UI ghi nhận bấm/chạm, phím và cuộn, gửi cập nhật hoạt động có giới hạn tần suất. Hết hạn sẽ đóng cửa sổ đang chờ, xóa dữ liệu thẻ đang hiển thị và khóa chức năng. `POST /api/pin/session/end` kết thúc đúng `{cardId,sessionId}`; phản hồi cũ không được mở lại phiên giao diện.
+- Khi quay lại tab sau khi trình duyệt tạm dừng, kiểm tra hạn trước thao tác. Không hủy hoặc gửi lại giao dịch tiền đang chạy; sau thao tác hoàn tất, thời gian chờ được tính tiếp. Applet và các tham số mật mã giữ nguyên.

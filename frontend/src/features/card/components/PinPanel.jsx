@@ -1,28 +1,8 @@
+import { canUseCard, needsInitialPinChange } from "../lib/cardAccess";
+
 export default function PinPanel({ locker }) {
-  const { card, api, showToast, requestPin, syncCardDetails } = locker;
-  function verify() {
-    requestPin({
-      title: "Xác minh thẻ",
-      description:
-        "Quét thẻ và nhập PIN để đọc thông tin, số dư trực tiếp từ thẻ.",
-      onConfirm: async (pin) => {
-        await api("POST", "/api/pin/verify", { pin });
-        await syncCardDetails();
-      },
-    });
-  }
-  function activate() {
-    requestPin({
-      mode: "activate",
-      title: "Đổi PIN lần đầu",
-      description:
-        "Dùng PIN mặc định do quản trị viên cấp, sau đó chọn và xác nhận PIN mới.",
-      onConfirm: async (payload) => {
-        await api("POST", "/api/pin/create", payload);
-        showToast("Đã đổi PIN mặc định trên thẻ. Hãy xác minh để sử dụng.");
-      },
-    });
-  }
+  const { card, api, showToast, requestPin } = locker;
+  const initialPinChange = needsInitialPinChange(card);
   function change() {
     requestPin({
       mode: "change",
@@ -40,25 +20,37 @@ export default function PinPanel({ locker }) {
       <h3>Bảo mật thẻ</h3>
       <small>
         {card.connected
-          ? card.pin.validated
-            ? "Thẻ đã được xác minh"
-            : "Xác minh tại từng thao tác"
+          ? initialPinChange
+            ? "Bắt buộc đổi PIN mặc định trước khi sử dụng"
+            : card.pin.validated
+              ? "Thẻ đã được xác minh"
+              : "Xác minh một lần khi kết nối thẻ"
           : "Quét thẻ trong cửa sổ xác minh để bắt đầu"}
       </small>
+      <p className="sub">
+        Tự kết thúc phiên sau{" "}
+        {(card.pinSession?.idleTimeoutMs || 120000) / 1000} giây không thao tác.
+      </p>
       <div className="btns">
-        <button className="btn sm" onClick={verify}>
-          Xác minh thẻ
+        <button
+          className="btn sm"
+          disabled={
+            card.swiping ||
+            canUseCard(card) ||
+            (card.connected && card.pin.tries === 0)
+          }
+          onClick={
+            initialPinChange
+              ? locker.requestInitialPinChange
+              : locker.requestSessionVerification
+          }
+        >
+          {initialPinChange ? "Đổi PIN lần đầu" : "Xác minh thẻ"}
         </button>
-        {card.connected && (card.pin.changeRequired || !card.pin.created) ? (
-          <button className="btn sm ghost" onClick={activate}>
-            Đổi PIN lần đầu
-          </button>
-        ) : (
+        {!initialPinChange && (
           <button
             className="btn sm ghost"
-            disabled={
-              !card.connected || !card.pin.created || card.pin.tries === 0
-            }
+            disabled={!canUseCard(card)}
             onClick={change}
           >
             Đổi PIN

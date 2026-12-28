@@ -12,10 +12,12 @@ flowchart LR
   App[Android người dùng] --> Host
   Host <-->|PC/SC · APDU| Chip[Applet trên chip]
   Host <--> DB[(PostgreSQL)]
-  Host <--> ZP[ZaloPay sandbox]
+  Host <--> ZP[SePay sandbox]
 ```
 
 Thanh toán online thành công tạo khoản chờ nhận. Sau khi mang đúng thẻ tới trạm, xác thực thẻ/PIN và ghi chip thành công mới có số dư mới trên chip. Nhật ký thao tác và revision nhận biết trường hợp cần đối soát. Không tự nạp lại khi chưa biết lần ghi trước đã thành công hay chưa.
+
+Thiết kế bảng, quan hệ, từ điển dữ liệu và quy tắc đối soát PostgreSQL được trình bày tại [Phân tích cơ sở dữ liệu](PHAN_TICH_CO_SO_DU_LIEU.md), kèm [sơ đồ schema](assets/database/smart_locker_public.png).
 
 ## Tổ chức source
 
@@ -49,7 +51,7 @@ Applet ở `jcide-applet/src/main/java/locker`, test ở `src/test/java`. Vẫn 
 Root `pom.xml` là Maven reactor cho applet/backend. Applet là dependency **test** của backend; không đóng gói applet/JCardSim trong runtime JAR. Không đưa thư mục source applet vào compiler backend.
 
 ```powershell
-# Kiểm tra cấu trúc, format web, test web/proxy, build web và test Maven
+# Kiểm tra cấu trúc, format web, test web, build web và test Maven
 ./scripts/verify.ps1
 
 # Kiểm tra đầy đủ, đóng gói JAR/APK/CAP
@@ -63,7 +65,7 @@ mvn.cmd test
 mvn.cmd -pl jcide-applet test
 ```
 
-`-Database` bật integration test trên PostgreSQL cấu hình sẵn, mỗi nhóm dùng schema ngẫu nhiên rồi dọn schema của chính nó. Không dùng database production để chạy test. Bài gọi ZaloPay thật bật riêng theo tài liệu sandbox. Android instrumentation source được biên dịch trong gate; chạy trên thiết bị cần `connectedDebugAndroidTest` riêng.
+`-Database` bật integration test trên PostgreSQL cấu hình sẵn, mỗi nhóm dùng schema ngẫu nhiên rồi dọn schema của chính nó. Không dùng database production để chạy test. Kiểm thử cổng dùng mock; Sandbox cần nghiệm thu riêng. Android instrumentation source được biên dịch trong gate; chạy trên thiết bị cần `connectedDebugAndroidTest` riêng.
 
 `check-architecture.mjs` kiểm tra package khớp đường dẫn, import web tồn tại, core/domain không phụ thuộc lớp ngoài, source không lấy dependency từ tài liệu tạm và không đưa build web vào source backend. Format web dùng Prettier khóa phiên bản. Java chuẩn hóa AOSP; Kotlin dùng Kotlin style 4 spaces.
 
@@ -74,16 +76,15 @@ Maven lấy tài nguyên từ `frontend/dist` và dọn riêng `target/classes/s
 | Profile | Mục đích |
 | --- | --- |
 | `dev` (mặc định) | Phát triển, tương thích khóa ký sổ đăng ký demo hiện có |
-| `zalopay-sandbox` | Bao gồm `dev`, merchant thử nghiệm công khai |
 | `prod` | Cấu hình riêng, cookie secure, bind loopback cho reverse proxy |
 
-`ProductionConfigGuard` từ chối trộn prod/dev/sandbox, mật khẩu quản trị dưới 16 ký tự, thiếu mật khẩu DB, khóa ký mẫu/khóa dưới 32 byte. Nếu bật ZaloPay ở prod, cần merchant riêng, endpoint chính thức, khóa và URL HTTPS. Các guard kiểm tra cấu hình, không xác nhận thanh toán chính thức đã nghiệm thu.
+`ProductionConfigGuard` từ chối trộn prod/dev/sandbox, mật khẩu quản trị dưới 16 ký tự, thiếu mật khẩu DB, khóa ký mẫu/khóa dưới 32 byte. SePay hiện chỉ hỗ trợ Sandbox; guard từ chối bật merchant Sandbox trong prod. Các guard kiểm tra cấu hình, không xác nhận thanh toán chính thức đã nghiệm thu.
 
 Trong prod cung cấp `DB_URL`, `DB_USER`, `DB_PASSWORD`, `LOCKER_ADMIN_PASSWORD`, `ADMIN_MASTER_KEY` qua môi trường hoặc secret manager. `ADMIN_MASTER_KEY` là khóa HMAC **sổ đăng ký host**. Giữ bản sao an toàn, không tự đổi khi nâng cấp: chữ ký bản ghi cũ cần khóa tương ứng. Chuyển dữ liệu demo sang khóa mới cần kế hoạch chuyển chữ ký riêng. Khóa master trên chip không đặt trong những biến này.
 
-Backend PC/SC phục vụ trạm. Reverse proxy công khai chỉ cho phép các API tài khoản người dùng cần thiết và callback/return thanh toán; giữ API quản trị, đầu đọc, PIN, ví, mô phỏng tủ trong mạng tin cậy. Cần TLS, firewall, phân quyền DB, sao lưu và quản lý bí mật theo môi trường. Không công khai toàn bộ cổng 7816 lên Internet. Tunnel sandbox chỉ mở hai route callback/return và có bài kiểm thử giới hạn route.
+Backend PC/SC phục vụ trạm. Reverse proxy công khai chỉ cho phép các API tài khoản người dùng cần thiết và checkout/return thanh toán; giữ API quản trị, đầu đọc, PIN, ví, mô phỏng tủ trong mạng tin cậy. Cần TLS, firewall, phân quyền DB, sao lưu và quản lý bí mật theo môi trường. Không công khai toàn bộ cổng 7816 lên Internet. Luồng Sandbox truy vấn API không yêu cầu tunnel hoặc IPN.
 
-Android release yêu cầu HTTPS; bản demo vẫn hiển thị ZaloPay sandbox. Chưa bật tiền thật. Không thay đổi AID/giao thức, sửa migration đã áp dụng hoặc tự cài lại CAP lên thẻ chứa dữ liệu.
+Android release yêu cầu HTTPS; bản demo vẫn hiển thị SePay sandbox. Chưa bật tiền thật. Không thay đổi AID/giao thức, sửa migration đã áp dụng hoặc tự cài lại CAP lên thẻ chứa dữ liệu.
 
 ## Phạm vi nghiệm thu
 

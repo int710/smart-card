@@ -7,15 +7,31 @@ data class TopupOrder(
     val paymentStatus: String,
     val creditStatus: String,
     val orderUrl: String?,
+    val expiresAtMs: Long? = null,
+    val provider: String = "SEPAY",
 ) {
-    val label: String
-        get() =
+    val paymentUrl: String?
+        get() = orderUrl.takeIf { provider == "SEPAY" }
+
+    fun expired(nowMs: Long) = expiresAtMs != null && nowMs >= expiresAtMs
+
+    fun payableAt(nowMs: Long) =
+        paymentStatus == "PENDING" && creditStatus == "WAITING" && paymentUrl != null &&
+            !expired(nowMs)
+
+    val canOpenCheckout: Boolean
+        get() = payableAt(System.currentTimeMillis())
+
+    val label: String get() = labelAt(System.currentTimeMillis())
+
+    fun labelAt(nowMs: Long): String =
             when {
                 creditStatus == "CREDITED" -> "Đã nạp vào thẻ"
                 creditStatus in setOf("PROCESSING", "REVIEW") ->
                     "Đang xử lý / cần đối soát tại trạm"
                 paymentStatus == "PAID" -> "Đã thanh toán · chờ nhận tại trạm"
-                paymentStatus == "FAILED" -> "Không thành công / đã hết hạn"
+                paymentStatus == "FAILED" -> "Thanh toán đã hủy / thất bại"
+                expired(nowMs) -> "Đơn hết hạn · chờ xác nhận giao dịch"
                 else -> "Chờ xác nhận thanh toán"
             }
 }

@@ -142,7 +142,8 @@ public class AdminController {
     @PostMapping("/cards/sync-connected")
     public ResponseEntity<Map<String, Object>> syncConnectedCard(
             @RequestBody Map<String, Object> body) {
-        return api.run(true, ctx -> card.syncArchive(ctx, body.get("pin")));
+        locker.features.card.domain.CardInput.onlyFields(body, java.util.Set.of());
+        return api.run(true, card::syncArchive);
     }
 
     private Map<String, Object> rentalMap(RentalEntity rental) {

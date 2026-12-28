@@ -4,7 +4,7 @@
 left to right direction
 actor "Chủ thẻ" as User
 actor "Quản trị viên" as Admin
-actor "ZaloPay\nsandbox" as ZP <<dịch vụ ngoài>>
+actor "SePay\nsandbox" as ZP <<dịch vụ ngoài>>
 rectangle "Hệ thống Smart Locker\nBao gồm applet và phần mềm hỗ trợ" {
   usecase "Sử dụng thẻ\ntại trạm" as U1
   usecase "Thuê và trả tủ" as U2

@@ -195,44 +195,14 @@ main {
   margin-bottom: 16px;
   padding: 20px;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 22px;
   color: #fff;
-  background: radial-gradient(
-      ellipse at 85% 12%,
-      rgba(61, 190, 255, 0.42),
-      transparent 36%
-    ),
-    linear-gradient(135deg, #081a34 0%, #0b3158 48%, #075b88 100%);
-  box-shadow:
-    0 18px 34px rgba(4, 27, 51, 0.24),
-    inset 0 1px 0 rgba(255, 255, 255, 0.24);
-}
-.cardvis:before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    118deg,
-    transparent 15%,
-    rgba(255, 255, 255, 0.09) 40%,
-    transparent 60%
-  );
-  pointer-events: none;
-}
-.cardvis:after {
-  content: "";
-  position: absolute;
-  right: -76px;
-  bottom: -130px;
-  width: 290px;
-  height: 290px;
-  border: 1px solid rgba(120, 214, 255, 0.22);
-  border-radius: 50%;
-  box-shadow:
-    0 0 0 22px rgba(120, 214, 255, 0.035),
-    0 0 0 48px rgba(120, 214, 255, 0.03);
-  pointer-events: none;
+  background:
+    linear-gradient(transparent 32%, rgba(3, 22, 51, 0.66)),
+    url("./card-waves.svg") center / 100% 100% no-repeat,
+    linear-gradient(58deg, #09234e, #1046a3 58%, #087ce7);
+  box-shadow: 0 8px 18px rgba(9, 35, 78, 0.18);
 }
 .cardvis-content {
   position: relative;
@@ -260,13 +230,9 @@ main {
   width: 36px;
   height: 36px;
   place-items: center;
-  border: 1px solid rgba(183, 231, 255, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.32);
   border-radius: 11px;
-  background: linear-gradient(
-    145deg,
-    rgba(60, 186, 255, 0.34),
-    rgba(9, 65, 112, 0.3)
-  );
+  background: rgba(255, 255, 255, 0.13);
   font-size: 13px;
   font-weight: 900;
   letter-spacing: -1px;
@@ -279,7 +245,7 @@ main {
   display: block;
 }
 .cardvis-brand small {
-  color: #9bc8e8;
+  color: #c9e4ff;
   font-size: 8px;
   font-weight: 700;
   letter-spacing: 0.18em;
@@ -297,7 +263,7 @@ main {
   padding: 5px 8px;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 99px;
-  background: rgba(3, 19, 38, 0.36);
+  background: rgba(9, 35, 78, 0.72);
   font-size: 9px;
   font-weight: 700;
   white-space: nowrap;
@@ -380,14 +346,14 @@ main {
 .cardvis-owner small,
 .cardvis-number small,
 .cardvis-balance small {
-  color: #9bc8e8;
-  font-size: 8px;
+  color: #c9e4ff;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.12em;
 }
 .cardvis-owner strong {
   display: block;
-  max-width: 70%;
+  max-width: 100%;
   margin-top: 3px;
   overflow: hidden;
   font-size: 14px;

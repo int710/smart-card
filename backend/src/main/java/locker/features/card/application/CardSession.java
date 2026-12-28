@@ -29,6 +29,7 @@ final class CardSession {
     private final String protocol;
     private final int cla;
     final CardArchiveService archive;
+    final PinSessionLease pinLease = new PinSessionLease();
     private Card card;
     private CardChannel channel;
     String readerName;
@@ -108,7 +109,8 @@ final class CardSession {
                         .append(x.isCardPresent() ? " (có thẻ)" : " (chưa có thẻ)");
             }
             String jcideTip =
-                    " Nếu dùng JCIDE: ngắt kết nối Debug Shell/simulator của IDE (CB port) rồi thử lại.";
+                    " Nếu dùng JCIDE: ngắt kết nối Debug Shell/simulator của IDE (CB port) rồi thử"
+                            + " lại.";
             CardTerminal t = null;
             if (!want.isBlank()) {
                 for (CardTerminal x : terminals) {
@@ -156,9 +158,12 @@ final class CardSession {
             sel[3] = 0x00;
             sel[4] = (byte) aid.length;
             System.arraycopy(aid, 0, sel, 5, aid.length);
+            long selectStarted = System.nanoTime();
             ResponseAPDU r = ch.transmit(new CommandAPDU(sel));
+            double selectDuration = CardContext.elapsedMillis(selectStarted);
             String sw = String.format("%04X", r.getSW());
-            ctx.log.add(new ApduLog("Chọn applet", hex(sel), hex(r.getBytes()), sw));
+            ctx.log.add(
+                    new ApduLog("Chọn applet", hex(sel), hex(r.getBytes()), sw, selectDuration));
             if (r.getSW() != 0x9000) {
                 c.disconnect(false);
                 String msg =
@@ -199,7 +204,9 @@ final class CardSession {
                     "reader",
                     readerName,
                     "pin",
-                    logoutResult.get("pin"));
+                    logoutResult.get("pin"),
+                    "pinSession",
+                    null);
         } catch (CardException e) {
             dropConnection();
             throw e;
@@ -218,6 +225,8 @@ final class CardSession {
                 String currentId = readCardId(ctx);
                 if (!currentId.equals(cardId)) {
                     cardId = currentId;
+                    pinLease.clear();
+                    logout(ctx);
                     cardRevision = readCardRevision(ctx);
                     archive.requireIssued(cardId);
                     if (firmware >= 4) identity.authenticateCard(ctx, 0, null);
@@ -236,10 +245,11 @@ final class CardSession {
 
     Map<String, Object> disconnect() {
         dropConnection();
-        return m("connected", false);
+        return m("connected", false, "pinSession", null);
     }
 
     void dropConnection() {
+        pinLease.clear();
         try {
             if (card != null) {
                 if (channel != null) {
@@ -274,7 +284,9 @@ final class CardSession {
                     "reader",
                     readerName,
                     "pin",
-                    pinState(ctx));
+                    pinState(ctx),
+                    "pinSession",
+                    pinLease.snapshot());
         } catch (CardException e) {
             if (channel == null) {
                 return m("connected", false, "note", e.getMessage());
@@ -285,6 +297,20 @@ final class CardSession {
 
     Map<String, Object> cardInfo() {
         return m("id", cardId, "label", cardId.substring(0, Math.min(8, cardId.length())));
+    }
+
+    Map<String, Object> connectionSnapshot() {
+        return isConnected()
+                ? m(
+                        "connected",
+                        true,
+                        "card",
+                        cardInfo(),
+                        "reader",
+                        readerName,
+                        "pinSession",
+                        pinLease.snapshot())
+                : m("connected", false);
     }
 
     String readCardId(CardContext ctx) {
@@ -314,7 +340,9 @@ final class CardSession {
             throw new CardException("Applet đã bị thu hồi.", 403, "6985", null);
         if (state.length != 2 || state[1] != 1 || (state[0] != 1 && state[0] != 2))
             throw new CardException(
-                    "Mã thẻ đã có nhưng applet chưa khóa định danh / hoàn tất cấp phát. Mở Chẩn đoán đầu đọc và Tiếp tục cấp thẻ; nếu applet cũ, cần nạp CAP mới trong JCIDE.",
+                    "Mã thẻ đã có nhưng applet chưa khóa định danh / hoàn tất cấp phát. Mở Chẩn"
+                        + " đoán đầu đọc và Tiếp tục cấp thẻ; nếu applet cũ, cần nạp CAP mới trong"
+                        + " JCIDE.",
                     403,
                     "6985",
                     null);
@@ -344,7 +372,8 @@ final class CardSession {
 
     static String pcscMessage(Throwable e) {
         if (isNoReaders(e)) {
-            return "Không thấy đầu đọc PC/SC nào. Hãy bật JCIDE (chạy JCVM, tick Enable PCSC Interface) hoặc cắm đầu đọc.";
+            return "Không thấy đầu đọc PC/SC nào. Hãy bật JCIDE (chạy JCVM, tick Enable PCSC"
+                    + " Interface) hoặc cắm đầu đọc.";
         }
         String t = chainText(e);
         if (t.contains("NO_SERVICE")
@@ -353,7 +382,8 @@ final class CardSession {
                 || t.contains("libpcsclite")) {
             return "Dịch vụ PC/SC chưa chạy hoặc Java không tìm thấy thư viện PC/SC ("
                     + t
-                    + "). Windows: bật dịch vụ Smart Card. Linux: cài pcscd và đặt locker.pcsc.library.";
+                    + "). Windows: bật dịch vụ Smart Card. Linux: cài pcscd và đặt"
+                    + " locker.pcsc.library.";
         }
         return "Lỗi PC/SC: " + t;
     }
@@ -392,17 +422,25 @@ final class CardSession {
         }
         int tries = d[0] & 0xFF;
         if (tries > 3) throw bad("Applet trả bộ đếm PIN không hợp lệ.");
-        if (d.length >= 5) archive.observePinState(cardId, tries, d[1] == 1, d[4] == 1);
-        else archive.observePinState(cardId, tries, d[1] == 1);
+        boolean changeRequired = d.length >= 5 && d[4] == 1;
+        if (d.length < 5) {
+            byte[] state = apdu(ctx, "Kiểm tra yêu cầu đổi PIN", 0x09, 0, 0, null, 2);
+            if (state.length != 2)
+                throw new CardException(
+                        "Không xác định được trạng thái kích hoạt thẻ.", 502, null, null);
+            changeRequired = state[0] == 1;
+        }
+        if (d[2] != 1 || changeRequired || tries == 0) pinLease.clear();
+        archive.observePinState(cardId, tries, d[1] == 1, changeRequired);
         return m(
                 "tries",
                 d[0] & 0xFF,
                 "created",
                 d[1] == 1,
                 "validated",
-                d[2] == 1,
+                d[2] == 1 && !changeRequired && pinLease.active(),
                 "changeRequired",
-                d.length >= 5 && d[4] == 1,
+                changeRequired,
                 "txAuthorized",
                 d.length >= 4 ? d[3] == 1 : null,
                 "checkedAt",
@@ -478,7 +516,51 @@ final class CardSession {
         return response;
     }
 
+    void expireIdleSession(CardContext ctx) {
+        if (!pinLease.expired()) return;
+        pinLease.clear();
+        try {
+            logout(ctx);
+        } catch (RuntimeException error) {
+            dropConnection();
+            throw error;
+        }
+    }
+
+    Map<String, Object> keepPinSessionAlive(
+            CardContext ctx, String expectedCard, String expectedSession) {
+        expireIdleSession(ctx);
+        if (!java.util.Objects.equals(cardId, expectedCard) || !pinLease.matches(expectedSession))
+            throw new CardException(
+                    "Phiên xác minh đã hết hạn hoặc thẻ đã thay đổi. Hãy xác minh PIN lại.",
+                    403,
+                    "6982",
+                    null);
+        Map<String, Object> state = pinState(ctx);
+        if (!Boolean.TRUE.equals(state.get("validated")))
+            throw new CardException("Hãy xác minh PIN lại.", 403, "6982", null);
+        if (!pinLease.touch())
+            throw new CardException("Phiên đã hết hạn. Hãy xác minh PIN lại.", 403, "6982", null);
+        return m("pin", state);
+    }
+
+    Map<String, Object> endPinSession(
+            CardContext ctx, String expectedCard, String expectedSession) {
+        if (!java.util.Objects.equals(cardId, expectedCard) || !pinLease.matches(expectedSession))
+            return m("ended", false);
+        logout(ctx);
+        return m("ended", true);
+    }
+
     byte[] apdu(CardContext ctx, String label, int ins, int p1, int p2, byte[] data, Integer le) {
+        expireIdleSession(ctx);
+        boolean protectedCommand = (ins >= 0x10 && ins <= 0x16) || (ins >= 0x20 && ins <= 0x22);
+        boolean authorizedCommand = pinLease.active() && (protectedCommand || ins == 0x0E);
+        if (protectedCommand && !pinLease.active())
+            throw new CardException(
+                    "Phiên xác minh đã kết thúc. Hãy xác minh PIN lại.", 403, "6982", null);
+        if (ins == 0x01 || ins == 0x02 || ins == 0x03 || ins == 0x05 || ins == 0x0B)
+            pinLease.clear();
         boolean hasData = data != null && data.length > 0;
         byte[] cmd =
                 hasData
@@ -503,6 +585,8 @@ final class CardSession {
             r = tx(ctx, label + " (gửi lại)", cmd);
         }
         if (r.sw() == 0x9000) {
+            if (ins == 0x02) pinLease.start();
+            else if (authorizedCommand) pinLease.completeAuthorizedCommand();
             return r.data();
         }
         String sw = String.format("%04X", r.sw());
@@ -533,9 +617,19 @@ final class CardSession {
                     "Chưa có thẻ trong đầu đọc. Vào tab Đầu đọc để kết nối.", 409, null, null);
         }
         ResponseAPDU r;
+        long started = System.nanoTime();
         try {
             r = channel.transmit(new CommandAPDU(cmd));
         } catch (javax.smartcardio.CardException | IllegalStateException e) {
+            ctx.log.add(
+                    new ApduLog(
+                            label,
+                            sensitiveCommand(cmd)
+                                    ? hex(Arrays.copyOf(cmd, 4)) + " [DỮ LIỆU BẢO MẬT]"
+                                    : hex(cmd),
+                            "[LỖI KẾT NỐI]",
+                            "TRANSPORT_ERROR",
+                            CardContext.elapsedMillis(started)));
             dropConnection();
             throw new CardException(
                     "Mất kết nối với thẻ/đầu đọc (" + e.getMessage() + "). Hãy kết nối lại.",
@@ -543,6 +637,7 @@ final class CardSession {
                     null,
                     null);
         }
+        double duration = CardContext.elapsedMillis(started);
         ctx.log.add(
                 new ApduLog(
                         label,
@@ -552,7 +647,8 @@ final class CardSession {
                         sensitiveResponse(cmd)
                                 ? "[DỮ LIỆU CÁ NHÂN] " + String.format("%04X", r.getSW())
                                 : hex(r.getBytes()),
-                        String.format("%04X", r.getSW())));
+                        String.format("%04X", r.getSW()),
+                        duration));
         return new Resp(r.getData(), r.getSW());
     }
 

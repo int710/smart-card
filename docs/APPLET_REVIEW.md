@@ -39,7 +39,7 @@ Hai mảng làm việc `new byte[544]` và `new byte[256]` được ghi trong qu
 - Ảnh tối đa 4.096 byte, mỗi chunk 128 byte. Hai bank ảnh chiếm 12.288 byte.
 - Hai bank hồ sơ chiếm 640 byte. Cộng hai mảng làm việc nêu trên, riêng các mảng này đã là 13.728 byte; chưa tính khóa, đối tượng và overhead runtime. Không dùng kích thước CAP để suy ra tổng bộ nhớ cài đặt.
 - Cập nhật số dư và revision đặt trong cùng transaction. Ảnh đang ghi được tách khỏi bank ảnh đang sử dụng, chỉ chuyển bank sau khi hoàn tất kiểm tra nội dung.
-- Cập nhật quê quán/điện thoại/email có lệnh gộp. Luồng nhận tiền ZaloPay tái sử dụng thao tác nạp thẻ và tham chiếu nhật ký của backend, chưa cần mở rộng giao thức applet.
+- Cập nhật quê quán/điện thoại/email có lệnh gộp. Luồng nhận tiền SePay tái sử dụng thao tác nạp thẻ và tham chiếu nhật ký của backend, chưa cần mở rộng giao thức applet.
 - Source còn nhiều dòng gộp, hằng trạng thái dạng số và một số comment tiếng Anh. Có thể chuẩn hóa sau khi bổ sung kiểm thử trạng thái; giữ tương thích cú pháp Java cũ của bộ build Java Card 2.2.2.
 
 ## Kiểm chứng đã thực hiện

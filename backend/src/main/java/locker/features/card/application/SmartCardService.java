@@ -39,6 +39,30 @@ public class SmartCardService {
         admin = new CardAdminCommands(session);
     }
 
+    @Value("${locker.pcsc.pin-idle-timeout-seconds:120}")
+    synchronized void setPinIdleTimeoutSeconds(long seconds) {
+        session.pinLease.configure(seconds);
+    }
+
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 1000)
+    public synchronized void expireIdlePinSession() {
+        try {
+            session.expireIdleSession(new CardContext());
+        } catch (RuntimeException ignored) {
+            // Expiration already drops the connection if chip logout cannot be confirmed.
+        }
+    }
+
+    public synchronized Map<String, Object> keepPinSessionAlive(
+            CardContext ctx, String cardId, String sessionId) {
+        return session.keepPinSessionAlive(ctx, cardId, sessionId);
+    }
+
+    public synchronized Map<String, Object> endPinSession(
+            CardContext ctx, String cardId, String sessionId) {
+        return session.endPinSession(ctx, cardId, sessionId);
+    }
+
     protected List<CardTerminal> terminals() throws javax.smartcardio.CardException {
         return TerminalFactory.getDefault().terminals().list();
     }
@@ -67,6 +91,10 @@ public class SmartCardService {
         return session.status(ctx);
     }
 
+    public synchronized Map<String, Object> connectionSnapshot() {
+        return session.connectionSnapshot();
+    }
+
     public synchronized Map<String, Object> createPin(
             CardContext ctx, Object pin, Object defaultPin) {
         return pinCommands.createPin(ctx, pin, defaultPin);
@@ -74,6 +102,10 @@ public class SmartCardService {
 
     public synchronized Map<String, Object> verifyPin(CardContext ctx, Object pin) {
         return pinCommands.verifyPin(ctx, pin);
+    }
+
+    public synchronized void requireVerifiedSession(CardContext ctx) {
+        pinCommands.requireVerifiedSession(ctx);
     }
 
     public synchronized Map<String, Object> changePin(
@@ -93,6 +125,13 @@ public class SmartCardService {
         return profile.readProfile(ctx);
     }
 
+    public synchronized Map<String, Object> readDetails(CardContext ctx) {
+        return m(
+                "card", session.cardInfo(),
+                "profile", profile.readProfile(ctx, false).get("profile"),
+                "balance", wallet.balance(ctx).get("balance"));
+    }
+
     public synchronized Map<String, Object> writeProfile(
             CardContext ctx, Map<String, Object> body) {
         return profile.writeProfile(ctx, body);
@@ -102,8 +141,8 @@ public class SmartCardService {
         return wallet.balance(ctx);
     }
 
-    public synchronized Map<String, Object> syncArchive(CardContext ctx, Object pin) {
-        return profile.syncArchive(ctx, pin);
+    public synchronized Map<String, Object> syncArchive(CardContext ctx) {
+        return profile.syncArchive(ctx);
     }
 
     public synchronized Map<String, Object> topup(CardContext ctx, Object amount, Object pin) {

@@ -44,7 +44,7 @@ const { createRoot } = await import("react-dom/client");
 const built = await build({
   stdin: {
     contents:
-      'export {default as ZaloPayClaims} from "../src/features/payment/components/ZaloPayClaims.jsx"; export {default as PinPad} from "../src/features/card/components/PinPad.jsx"; export {default as ModalShell} from "../src/core/ui/ModalShell.jsx"; export {default as CardPinModal} from "../src/features/card/components/CardPinModal.jsx"; export {default as useKioskController} from "../src/features/kiosk/model/useKioskController.js"; export {api} from "../src/core/api/api.js"; export {default as CardPinStatus} from "../src/features/card/components/CardPinStatus.jsx"; export {default as LockerGrid} from "../src/features/kiosk/components/LockerGrid.jsx"; export {default as LockerTransfer} from "../src/features/kiosk/components/LockerTransfer.jsx"; export {default as LockerModal} from "../src/features/kiosk/components/LockerModal.jsx"; export {default as CardVisual} from "../src/features/card/components/CardVisual.jsx"; export {QueryClient,QueryClientProvider} from "@tanstack/react-query";',
+      'export {default as KioskPage} from "../src/features/kiosk/pages/KioskPage.jsx"; export {default as TopupClaims} from "../src/features/payment/components/TopupClaims.jsx"; export {default as PinPad} from "../src/features/card/components/PinPad.jsx"; export {default as ModalShell} from "../src/core/ui/ModalShell.jsx"; export {default as CardPinModal} from "../src/features/card/components/CardPinModal.jsx"; export {default as useKioskController} from "../src/features/kiosk/model/useKioskController.js"; export {api} from "../src/core/api/api.js"; export {default as CardPinStatus} from "../src/features/card/components/CardPinStatus.jsx"; export {default as LockerGrid} from "../src/features/kiosk/components/LockerGrid.jsx"; export {default as LockerTransfer} from "../src/features/kiosk/components/LockerTransfer.jsx"; export {default as LockerModal} from "../src/features/kiosk/components/LockerModal.jsx"; export {default as CardVisual} from "../src/features/card/components/CardVisual.jsx"; export {QueryClient,QueryClientProvider} from "@tanstack/react-query";',
     resolveDir: path.dirname(fileURLToPath(import.meta.url)),
     loader: "jsx",
   },
@@ -60,7 +60,8 @@ mod.filename = fileURLToPath(import.meta.url);
 mod.paths = Module._nodeModulePaths(path.dirname(mod.filename));
 mod._compile(built.outputFiles[0].text, mod.filename);
 const {
-  ZaloPayClaims,
+  KioskPage,
+  TopupClaims,
   PinPad,
   ModalShell,
   CardPinModal,
@@ -300,6 +301,11 @@ test("actual request controller opens reliably after 20 consecutive cancellation
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
   });
+  assert.equal(
+    document.getElementById("card-pin-title").textContent,
+    "Xác minh thẻ",
+  );
+  await click("Hủy thao tác");
   for (let i = 0; i < 20; i++) {
     await click("Verify");
     assert.ok(document.querySelector('[role="dialog"],dialog'));
@@ -519,12 +525,14 @@ test("card keeps its identifier and removes the redundant VND label and user cod
   assert.doesNotMatch(document.body.textContent, /USER-SHOULD-NOT-SHOW/);
 });
 
-test("ZaloPay claims bind the PIN request to the selected card and clear after one claim", async () => {
+test("SePay claims bind the PIN request to the selected card and clear after one claim", async () => {
   const calls = [];
+  let pinRequests = 0;
   const locker = {
-    card: { connected: true, card: { id: "CARD-A" } },
+    card: { connected: true, card: { id: "CARD-A" }, pin: { validated: true } },
     showToast: () => {},
     requestPin: async (options) => {
+      pinRequests++;
       assert.equal(options.cardId, "CARD-A");
       await options.onConfirm("1234");
       return true;
@@ -540,18 +548,21 @@ test("ZaloPay claims bind the PIN request to the selected card and clear after o
         : { balance: 150000 };
     },
   };
-  await mount(h(ZaloPayClaims, { locker }));
+  await mount(h(TopupClaims, { locker }));
   await click("Kiểm tra khoản chờ nạp");
+  assert.equal(pinRequests, 0);
+  assert.deepEqual(calls[0].body, { cardId: "CARD-A" });
   await click("Nhận vào thẻ · xác nhận PIN");
+  assert.equal(pinRequests, 1);
   assert.equal(calls.length, 2);
-  assert.equal(calls[1].url, "/api/wallet/zalopay/order-1/claim");
+  assert.equal(calls[1].url, "/api/wallet/topups/order-1/claim");
   assert.deepEqual(calls[1].body, { cardId: "CARD-A", pin: "1234" });
   assert.doesNotMatch(document.body.textContent, /order-1/);
 });
 
-test("ZaloPay review orders have no claim button and changing cards clears financial data", async () => {
+test("SePay review orders have no claim button and changing cards clears financial data", async () => {
   const locker = {
-    card: { connected: true, card: { id: "CARD-A" } },
+    card: { connected: true, card: { id: "CARD-A" }, pin: { validated: true } },
     showToast: () => {},
     requestPin: async (options) => {
       await options.onConfirm("1234");
@@ -561,7 +572,7 @@ test("ZaloPay review orders have no claim button and changing cards clears finan
       orders: [{ id: "needs-review", amount: 100000, creditStatus: "REVIEW" }],
     }),
   };
-  await mount(h(ZaloPayClaims, { locker }));
+  await mount(h(TopupClaims, { locker }));
   await click("Kiểm tra khoản chờ nạp");
   assert.match(document.body.textContent, /needs-review/);
   assert.equal(
@@ -571,11 +582,345 @@ test("ZaloPay review orders have no claim button and changing cards clears finan
     false,
   );
   await mount(
-    h(ZaloPayClaims, {
-      locker: { ...locker, card: { connected: true, card: { id: "CARD-B" } } },
+    h(TopupClaims, {
+      locker: {
+        ...locker,
+        card: {
+          connected: true,
+          card: { id: "CARD-B" },
+          pin: { validated: true },
+        },
+      },
     }),
   );
   assert.doesNotMatch(document.body.textContent, /needs-review/);
+});
+
+test("first scan locks card functions until the initial PIN is changed and the new PIN is verified", async () => {
+  const originalAdapter = api.defaults.adapter;
+  const calls = [];
+  const status = {
+    ok: true,
+    connected: true,
+    card: { id: "KIOSK202612280000001" },
+    pin: { created: true, changeRequired: true, tries: 3, validated: false },
+  };
+  api.defaults.adapter = async (config) => {
+    calls.push(config.url);
+    let data;
+    if (config.url === "/api/pin/create") {
+      assert.deepEqual(JSON.parse(config.data), {
+        defaultPin: "123456",
+        pin: "9988",
+      });
+      status.pin = { ...status.pin, changeRequired: false, validated: false };
+      data = { ok: true, connected: true, card: status.card, pin: status.pin };
+    } else if (config.url === "/api/pin/verify") {
+      assert.deepEqual(JSON.parse(config.data), { pin: "9988" });
+      status.pin = { ...status.pin, validated: true };
+      data = { ok: true, connected: true, card: status.card, pin: status.pin };
+    } else if (config.url === "/api/status") data = structuredClone(status);
+    else if (config.url === "/api/kiosk")
+      data = {
+        ok: true,
+        now: "2026-12-28T00:00:00Z",
+        history: [],
+        lockers: [{ id: 1, size: "S", rate: 5000, rental: null }],
+      };
+    else if (config.url === "/api/card/details")
+      data = {
+        ok: true,
+        card: status.card,
+        profile: { maND: "U123", hoten: "Test owner" },
+        balance: 0,
+      };
+    else if (config.url === "/api/wallet/balance")
+      data = { ok: true, balance: 0 };
+    else data = { ok: true, readers: [] };
+    return { data, status: 200, statusText: "OK", headers: {}, config };
+  };
+  const digits = async (value) =>
+    act(async () => {
+      for (const digit of value) pointerClick(button(digit));
+    });
+  const locked = () => {
+    for (const id of ["kiosk", "info", "money"])
+      assert.equal(document.getElementById(`tab-${id}`).disabled, true);
+    assert.equal(document.querySelector(".station-action"), null);
+    assert.equal(document.querySelector(".wallet"), null);
+  };
+  try {
+    await mount(h(QueryClientProvider, { client }, h(KioskPage)));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    assert.equal(
+      document.getElementById("card-pin-title").textContent,
+      "Đổi PIN lần đầu",
+    );
+    const statusReads = calls.filter((url) => url === "/api/status").length;
+    const readerReads = calls.filter((url) => url === "/api/readers").length;
+    locked();
+    await click("Hủy thao tác");
+    locked();
+    assert.equal(document.querySelector("dialog"), null);
+    await act(async () =>
+      pointerClick(document.querySelector(".pin-security-actions button")),
+    );
+    await digits("123456");
+    await click("Tiếp tục");
+    await digits("9988");
+    await click("Tiếp tục");
+    await digits("9988");
+    await click("Xác nhận");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    });
+    assert.equal(
+      document.getElementById("card-pin-title").textContent,
+      "Xác minh thẻ",
+    );
+    locked();
+    assert.match(document.body.textContent, /Xác minh thẻ để sử dụng/);
+    assert.equal(calls.includes("/api/profile"), false);
+    assert.equal(calls.includes("/api/card/details"), false);
+    assert.equal(calls.includes("/api/wallet/balance"), false);
+    await digits("9988");
+    await click("Xác nhận");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    });
+    for (const id of ["kiosk", "info", "money"])
+      assert.equal(document.getElementById(`tab-${id}`).disabled, false);
+    assert.equal(document.querySelector(".station-action").disabled, false);
+    assert.equal(calls.includes("/api/card/details"), true);
+    assert.equal(calls.includes("/api/profile"), false);
+    assert.equal(calls.includes("/api/wallet/balance"), false);
+    assert.equal(
+      calls.filter((url) => url === "/api/status").length,
+      statusReads,
+    );
+    assert.equal(
+      calls.filter((url) => url === "/api/readers").length,
+      readerReads,
+    );
+    await act(async () => pointerClick(document.getElementById("tab-info")));
+    await click("Đọc hồ sơ và ảnh");
+    assert.equal(calls.includes("/api/profile"), true);
+    assert.equal(document.querySelector("dialog"), null);
+    assert.equal(calls.filter((url) => url === "/api/pin/verify").length, 1);
+    await act(async () => pointerClick(document.getElementById("tab-money")));
+    await click("Xem số dư");
+    assert.equal(document.querySelector("dialog"), null);
+    assert.equal(calls.filter((url) => url === "/api/pin/verify").length, 1);
+    await click("100.000 đ");
+    await click("Nạp tiền · xác nhận bằng PIN");
+    assert.equal(
+      document.getElementById("card-pin-title").textContent,
+      "Xác nhận nạp tiền",
+    );
+    await click("Hủy thao tác");
+    await click("5.000 đ");
+    await click("Thanh toán · xác nhận bằng PIN");
+    assert.equal(
+      document.getElementById("card-pin-title").textContent,
+      "Xác nhận thanh toán",
+    );
+  } finally {
+    api.defaults.adapter = originalAdapter;
+  }
+});
+
+test("read-only calls avoid refreshes while money operations and failed PIN still refresh status", async () => {
+  const originalAdapter = api.defaults.adapter;
+  const calls = [];
+  const status = {
+    ok: true,
+    connected: true,
+    card: { id: "CARD-PERF" },
+    pin: {
+      created: true,
+      tries: 3,
+      validated: true,
+      changeRequired: false,
+      txAuthorized: true,
+    },
+  };
+  api.defaults.adapter = async (config) => {
+    calls.push(config.url);
+    let data;
+    if (config.url === "/api/status") data = structuredClone(status);
+    else if (config.url === "/api/wallet/balance")
+      data = { ok: true, balance: 1000 };
+    else if (config.url === "/api/wallet/topup") {
+      status.pin = { ...status.pin, txAuthorized: false };
+      data = { ok: true, connected: true, card: status.card, balance: 2000 };
+    } else if (config.url === "/api/pin/verify") {
+      status.pin = { ...status.pin, validated: false, tries: 2 };
+      data = {
+        ok: false,
+        error: "Sai PIN. Còn 2 lần thử.",
+        sw: "63C2",
+        tries: 2,
+      };
+    } else data = { ok: true, readers: [], lockers: [], history: [] };
+    return {
+      data,
+      status: data.ok ? 200 : 400,
+      statusText: "OK",
+      headers: {},
+      config,
+    };
+  };
+  let controller;
+  function Fixture() {
+    controller = useKioskController();
+    return null;
+  }
+  try {
+    await mount(h(QueryClientProvider, { client }, h(Fixture)));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    calls.length = 0;
+    await act(async () => controller.api("GET", "/api/wallet/balance"));
+    assert.deepEqual(calls, ["/api/wallet/balance"]);
+    assert.equal(controller.card.balance, 1000);
+    calls.length = 0;
+    await act(async () =>
+      controller.api("POST", "/api/wallet/topup", {
+        amount: 1000,
+        pin: "1234",
+      }),
+    );
+    assert.deepEqual(calls, ["/api/wallet/topup", "/api/status"]);
+    assert.equal(controller.card.pin.txAuthorized, false);
+    calls.length = 0;
+    await act(async () =>
+      assert.rejects(
+        controller.api("POST", "/api/pin/verify", { pin: "0000" }),
+        /Sai PIN/,
+      ),
+    );
+    assert.deepEqual(calls, ["/api/pin/verify", "/api/status"]);
+    assert.equal(controller.card.pin.tries, 2);
+    assert.equal(controller.card.pin.validated, false);
+    assert.equal(controller.card.balance, null);
+  } finally {
+    api.defaults.adapter = originalAdapter;
+  }
+});
+
+test("a failed monetary request is never repeated while its status is refreshed", async () => {
+  const originalAdapter = api.defaults.adapter;
+  const calls = [];
+  api.defaults.adapter = async (config) => {
+    calls.push(config.url);
+    const data =
+      config.url === "/api/wallet/pay"
+        ? { ok: false, error: "Giao dịch cần đối soát.", sw: null }
+        : config.url === "/api/status"
+          ? { ok: true, connected: false }
+          : { ok: true, readers: [], lockers: [], history: [] };
+    return {
+      data,
+      status: data.ok ? 200 : 409,
+      statusText: "OK",
+      headers: {},
+      config,
+    };
+  };
+  let controller;
+  function Fixture() {
+    controller = useKioskController();
+    return null;
+  }
+  try {
+    await mount(h(QueryClientProvider, { client }, h(Fixture)));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    calls.length = 0;
+    await act(async () =>
+      assert.rejects(
+        controller.api("POST", "/api/wallet/pay", {
+          amount: 1000,
+          pin: "1234",
+        }),
+        /đối soát/,
+      ),
+    );
+    assert.deepEqual(calls, ["/api/wallet/pay", "/api/status"]);
+    assert.equal(controller.card.connected, false);
+  } finally {
+    api.defaults.adapter = originalAdapter;
+  }
+});
+
+test("the controller rejects rental attempts before PIN activation or verification", async () => {
+  const originalAdapter = api.defaults.adapter;
+  const calls = [];
+  api.defaults.adapter = async (config) => {
+    calls.push(config.url);
+    return {
+      data:
+        config.url === "/api/status"
+          ? {
+              ok: true,
+              connected: true,
+              card: { id: "CARD-INITIAL" },
+              pin: {
+                created: true,
+                changeRequired: true,
+                tries: 3,
+                validated: false,
+              },
+            }
+          : { ok: true, readers: [], lockers: [], history: [] },
+      status: 200,
+      statusText: "OK",
+      headers: {},
+      config,
+    };
+  };
+  let controller;
+  function Fixture() {
+    controller = useKioskController();
+    return null;
+  }
+  try {
+    await mount(h(QueryClientProvider, { client }, h(Fixture)));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    });
+    await act(async () => {
+      controller.cancelPinRequest();
+      controller.openLockerModal({ id: 1 });
+      await assert.rejects(
+        controller.rentOrRetrieve({ id: 1 }, "123456"),
+        /đổi PIN lần đầu/,
+      );
+    });
+    assert.equal(controller.modalLocker, null);
+    await act(async () =>
+      client.setQueryData(["status"], (current) => ({
+        ...current,
+        pin: { ...current.pin, changeRequired: false },
+      })),
+    );
+    await act(async () =>
+      assert.rejects(
+        controller.rentOrRetrieve({ id: 1 }, "9988"),
+        /xác minh PIN/,
+      ),
+    );
+    assert.equal(
+      calls.some((url) => url === "/api/kiosk/rent"),
+      false,
+    );
+  } finally {
+    api.defaults.adapter = originalAdapter;
+  }
 });
 
 test("a card with an initial PIN cannot open the normal verification keypad", async () => {
@@ -632,4 +977,131 @@ test("initial PIN change confirms a different PIN and sends no activation OTP fi
   await digits("9988");
   await click("Xác nhận");
   assert.deepEqual(payload, { defaultPin: "123456", pin: "9988" });
+});
+
+test("free retrieval requires PIN before opening even when no additional fee is due", async () => {
+  const submissions = [];
+  const props = {
+    locker: {
+      id: 1,
+      size: "S",
+      rate: 5000,
+      rental: { minutes: 10, hours: 1, total: 5000, paid: 5000, due: 0 },
+    },
+    card: {
+      connected: true,
+      card: { id: "CARD-A" },
+      pin: { created: true, validated: true, tries: 3 },
+    },
+    busy: false,
+    onClose: () => {},
+    onSubmitPin: (pin) => submissions.push(pin),
+  };
+  await mount(h(LockerModal, props));
+  assert.ok(document.querySelector(".pin-pad"));
+  assert.deepEqual(submissions, []);
+  assert.match(document.body.textContent, /Nhập PIN xác nhận lấy đồ/);
+  await act(async () => {
+    for (const digit of "1234") pointerClick(button(digit));
+  });
+  await click("Xác nhận");
+  assert.deepEqual(submissions, ["1234"]);
+});
+
+test("idle expiry clears card data and pending PIN requests; stale status cannot reopen the old session", async () => {
+  const originalAdapter = api.defaults.adapter;
+  const calls = [];
+  const status = {
+    ok: true,
+    connected: true,
+    card: { id: "CARD-IDLE" },
+    pin: { created: true, tries: 3, validated: true, changeRequired: false },
+    pinSession: {
+      id: "session-before-idle",
+      idleTimeoutMs: 300,
+      remainingMs: 300,
+    },
+  };
+  api.defaults.adapter = async (config) => {
+    calls.push({
+      url: config.url,
+      body: config.data ? JSON.parse(config.data) : undefined,
+    });
+    let data;
+    if (config.url === "/api/status") data = structuredClone(status);
+    else if (config.url === "/api/wallet/balance")
+      data = { ok: true, balance: 50000 };
+    else if (config.url === "/api/pin/activity")
+      data = { ok: true, pin: status.pin, pinSession: status.pinSession };
+    else if (config.url === "/api/pin/session/end")
+      data = { ok: true, ended: true };
+    else data = { ok: true, readers: [], lockers: [], history: [] };
+    return { data, status: 200, statusText: "OK", headers: {}, config };
+  };
+  let controller;
+  function Fixture() {
+    controller = useKioskController();
+    return null;
+  }
+  try {
+    await mount(h(QueryClientProvider, { client }, h(Fixture)));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+    await act(async () => controller.api("GET", "/api/wallet/balance"));
+    let pending;
+    await act(async () => {
+      controller.setProfile({ hoten: "Private name", anh: "private-photo" });
+      controller.openLockerModal({ id: 1, rate: 5000 });
+      pending = controller.requestPin({
+        title: "Pending payment",
+        onConfirm: async () => {},
+      });
+      window.dispatchEvent(new Event("pointerdown"));
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    });
+    assert.equal(controller.card.balance, 50000);
+    assert.equal(controller.profile.hoten, "Private name");
+    assert.equal(calls.filter((c) => c.url === "/api/pin/activity").length, 1);
+    for (let i = 0; i < 8 && controller.pinRequest; i++) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      });
+    }
+    assert.equal(
+      Boolean(controller.pinRequest),
+      false,
+      JSON.stringify({
+        pin: controller.card.pin,
+        session: controller.card.pinSession,
+        calls: calls.map((c) => c.url),
+      }),
+    );
+    assert.equal(await pending, false);
+    assert.equal(controller.card.pin.validated, false);
+    assert.equal(controller.card.balance, null);
+    assert.deepEqual(controller.profile, {});
+    assert.equal(controller.pinRequest, null);
+    assert.equal(controller.modalLocker, null);
+    assert.equal(
+      calls.filter((c) => c.url === "/api/pin/session/end").length,
+      1,
+    );
+    assert.deepEqual(calls.find((c) => c.url === "/api/pin/session/end").body, {
+      cardId: "CARD-IDLE",
+      sessionId: "session-before-idle",
+    });
+    await act(async () =>
+      client.setQueryData(["status"], structuredClone(status)),
+    );
+    assert.equal(controller.card.pin.validated, false);
+    await act(async () =>
+      assert.rejects(
+        controller.rentOrRetrieve({ id: 1 }, "1234"),
+        /xác minh PIN/i,
+      ),
+    );
+  } finally {
+    api.defaults.adapter = originalAdapter;
+  }
 });

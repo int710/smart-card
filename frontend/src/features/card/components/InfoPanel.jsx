@@ -13,7 +13,7 @@ const editable = [
   ["email", "Email", 64],
 ];
 export default function InfoPanel({ locker }) {
-  const { card, profile, readProfile, api, showToast, requestPin } = locker;
+  const { card, profile, readProfile, api, showToast } = locker;
   const [values, setValues] = useState({}),
     [busy, setBusy] = useState(false);
   const [photo, setPhoto] = useState(null),
@@ -38,6 +38,17 @@ export default function InfoPanel({ locker }) {
   const changed = editable.some(
     ([key]) => (values[key] || "") !== (profile[key] || ""),
   );
+  async function readWithPhoto() {
+    if (!authenticated || busy || photoBusy) return;
+    setBusy(true);
+    try {
+      await readProfile();
+    } catch (error) {
+      showToast(error.message, true);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function save(event) {
     event.preventDefault();
     if (!canEdit || !changed) return;
@@ -50,17 +61,9 @@ export default function InfoPanel({ locker }) {
     }
     setBusy(true);
     try {
-      await requestPin({
-        title: "Lưu thông tin lên thẻ",
-        description:
-          "Nhập PIN để xác nhận cập nhật quê quán, điện thoại và email.",
-        onConfirm: async (pin) => {
-          await api("PUT", "/api/profile", { ...contacts, pin });
-          showToast(
-            "Đã ghi và đọc lại thông tin trên thẻ. Phiên PIN đã kết thúc.",
-          );
-        },
-      });
+      const result = await api("PUT", "/api/profile", contacts);
+      locker.setProfile(result.profile);
+      showToast("Đã ghi và đọc lại thông tin trên thẻ.");
     } catch (e) {
       showToast(e.message, true);
     } finally {
@@ -87,17 +90,12 @@ export default function InfoPanel({ locker }) {
     if (!photo || !canEdit) return;
     setPhotoBusy(true);
     try {
-      await requestPin({
-        title: "Lưu ảnh vào thẻ",
-        description: `Xác nhận ghi ảnh JPEG ${photo.bytes} byte vào chip.`,
-        onConfirm: async (pin) => {
-          await api("PUT", "/api/profile/photo", { pin, anh: photo.base64 });
-          setPhoto(null);
-          showToast(
-            "Đã lưu và kiểm tra ảnh đọc lại từ chip. Phiên PIN đã kết thúc.",
-          );
-        },
+      const result = await api("PUT", "/api/profile/photo", {
+        anh: photo.base64,
       });
+      locker.setProfile(result.profile);
+      setPhoto(null);
+      showToast("Đã lưu và kiểm tra ảnh đọc lại từ chip.");
     } catch (e) {
       showToast(e.message, true);
     } finally {
@@ -145,7 +143,7 @@ export default function InfoPanel({ locker }) {
               Ảnh chân dung JPEG · tối đa 4 KB · lưu mã hóa trong chip
             </small>
           </div>
-          <span className="field-policy editable">Cần thẻ + PIN</span>
+          <span className="field-policy editable">Phiên thẻ đã xác minh</span>
         </div>
         <div className="card-photo-layout">
           <div className="card-photo-preview">
@@ -163,6 +161,15 @@ export default function InfoPanel({ locker }) {
               Chọn ảnh có khuôn mặt ở giữa. Ảnh được cắt vuông và nén trước khi
               gửi xuống thẻ.
             </p>
+            <p>Chọn “Đọc hồ sơ và ảnh” khi cần xem ảnh đang lưu trên thẻ.</p>
+            <button
+              type="button"
+              className="btn ghost sm"
+              disabled={!authenticated || busy || photoBusy}
+              onClick={readWithPhoto}
+            >
+              Đọc hồ sơ và ảnh
+            </button>
             <label className={`btn ghost sm ${!canEdit ? "disabled" : ""}`}>
               Chọn ảnh
               <input
@@ -260,7 +267,7 @@ export default function InfoPanel({ locker }) {
               <h3>Thông tin được cập nhật</h3>
               <small>Chỉ quê quán, điện thoại và email</small>
             </div>
-            <span className="field-policy editable">Cần thẻ + PIN</span>
+            <span className="field-policy editable">Phiên thẻ đã xác minh</span>
           </div>
           <div className="profile-fields">
             {editable.map(([key, label, limit]) => (
@@ -299,7 +306,7 @@ export default function InfoPanel({ locker }) {
           </div>
           <div className="profile-save">
             <span className="sub">
-              Xác nhận bằng bàn phím PIN trong cửa sổ tiếp theo.
+              Sử dụng phiên PIN đã xác minh khi kết nối thẻ.
             </span>
             <button className="btn" disabled={!canEdit || !changed}>
               {busy ? "Đang xác nhận…" : "Lưu thay đổi"}
@@ -307,7 +314,8 @@ export default function InfoPanel({ locker }) {
           </div>
           <p className="sub">
             Thay đổi được ghi vào chip trước, sau đó đọc lại để cập nhật bản
-            lưu. Phiên PIN kết thúc sau khi lưu.
+            lưu. Phiên xác minh kết thúc khi rút thẻ, chủ động kết thúc hoặc hết
+            thời gian chờ.
           </p>
         </section>
       </form>
@@ -319,20 +327,10 @@ export default function InfoPanel({ locker }) {
         </span>
         <button
           className="btn ghost sm"
-          disabled={busy}
-          onClick={() =>
-            requestPin({
-              title: "Đọc thông tin thẻ",
-              description:
-                "Quét thẻ và xác minh PIN để đọc thông tin trực tiếp từ chip.",
-              onConfirm: async (pin) => {
-                await api("POST", "/api/pin/verify", { pin });
-                await readProfile();
-              },
-            })
-          }
+          disabled={!authenticated || busy || photoBusy}
+          onClick={readWithPhoto}
         >
-          {authenticated ? "Đọc lại từ thẻ" : "Xác minh & đọc thẻ"}
+          {authenticated ? "Đọc lại hồ sơ và ảnh" : "Xác minh & đọc thẻ"}
         </button>
       </div>
     </div>

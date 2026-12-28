@@ -28,7 +28,7 @@ class ProductionConfigGuardTest {
                 IllegalStateException.class,
                 () -> new ProductionConfigGuard(missing).afterPropertiesSet());
         var mixed = configured();
-        mixed.setActiveProfiles("prod", "zalopay-sandbox");
+        mixed.setActiveProfiles("prod", "sepay-sandbox");
         assertThrows(
                 IllegalStateException.class,
                 () -> new ProductionConfigGuard(mixed).afterPropertiesSet());
@@ -40,8 +40,8 @@ class ProductionConfigGuardTest {
     }
 
     @Test
-    void productionRejectsThePublicDemoMerchant() {
-        var env = configured().withProperty("locker.zalopay.app-id", "2554");
+    void productionRejectsSandboxPayments() {
+        var env = configured().withProperty("locker.sepay.merchant-id", "SP-TEST-DEMO");
         assertThrows(
                 IllegalStateException.class,
                 () -> new ProductionConfigGuard(env).afterPropertiesSet());

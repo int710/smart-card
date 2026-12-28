@@ -39,7 +39,7 @@ export default function AdminTopups({ csrf, refreshKey, onError }) {
   }
   return (
     <section className="admin-box">
-      <h2>Đơn nạp ZaloPay</h2>
+      <h2>Đơn nạp SePay</h2>
       <p>
         Tối đa 100 đơn, ưu tiên khoản đã trả chưa nhận. PAID là đã thu tiền;
         CREDITED là đã ghi chip. PROCESSING/REVIEW cần kiểm tra nhật ký thẻ,
@@ -60,18 +60,19 @@ export default function AdminTopups({ csrf, refreshKey, onError }) {
           </b>
           <p>{order.id}</p>
           <p>
-            {order.paymentStatus} / {order.creditStatus} · Mã ZaloPay:{" "}
+            {order.paymentStatus} / {order.creditStatus} · Mã giao dịch:{" "}
             {order.providerTransaction || "—"}
           </p>
-          {order.paymentStatus === "PENDING" && (
-            <button
-              className="btn sm ghost"
-              disabled={busy}
-              onClick={() => check(order.id)}
-            >
-              Tra cứu ZaloPay
-            </button>
-          )}
+          {order.provider === "SEPAY" &&
+            ["PENDING", "FAILED"].includes(order.paymentStatus) && (
+              <button
+                className="btn sm ghost"
+                disabled={busy}
+                onClick={() => check(order.id)}
+              >
+                Tra cứu thanh toán
+              </button>
+            )}
         </div>
       ))}
     </section>

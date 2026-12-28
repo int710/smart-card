@@ -13,6 +13,7 @@ data class LockerUiState(
     val topups: List<TopupOrder> = emptyList(),
     val paymentBusy: Boolean = false,
     val paymentError: String? = null,
+    val checkoutOrderId: String? = null,
     val selectedCardId: String? = null,
     val operations: List<CardOperation> = emptyList(),
     val page: Int = 0,

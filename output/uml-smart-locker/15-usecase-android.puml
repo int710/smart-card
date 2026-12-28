@@ -3,7 +3,7 @@
 !pragma layout smetana
 left to right direction
 actor "Chủ tài khoản" as U
-actor "ZaloPay\nsandbox" as Z
+actor "SePay\nsandbox" as Z
 rectangle "Ứng dụng Android" {
  usecase "Đăng nhập, giữ phiên\nvà đăng xuất" as A1
  usecase "Chọn / xem thẻ, hồ sơ;\nẩn hiện số dư; sao chép ID" as A2

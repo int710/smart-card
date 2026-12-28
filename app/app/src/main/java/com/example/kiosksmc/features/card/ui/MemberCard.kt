@@ -32,10 +32,10 @@ import com.example.kiosksmc.core.ui.money
 import com.example.kiosksmc.features.card.domain.LockerCard
 import java.util.Locale
 
-private val CardNavy = Color(0xFF081A34)
-private val CardLabel = Color(0xFFB2D4EE)
+private val CardNavy = Color(0xFF09234E)
+private val CardLabel = Color(0xFFC9E4FF)
 
-/** Native equivalent of frontend/src/components/CardVisual.jsx and its .cardvis styles. */
+/** Same artwork as the kiosk's CardVisual and .cardvis styles. */
 @Composable
 internal fun MemberCard(
     card: LockerCard? = null,
@@ -46,7 +46,7 @@ internal fun MemberCard(
 ) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val cardWidth = maxWidth
-        val shape = RoundedCornerShape(22.dp)
+        val shape = MaterialTheme.shapes.medium
         val padding = if (cardWidth < 360.dp) 16.dp else 20.dp
         val content: @Composable () -> Unit = {
             Column(
@@ -68,8 +68,8 @@ internal fun MemberCard(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = Color(0xFF3CBAFF).copy(alpha = .2f),
-                            border = BorderStroke(1.dp, Color(0xFFB7E7FF).copy(alpha = .55f)),
+                            color = Color.White.copy(alpha = .13f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = .32f)),
                         ) {
                             Box(Modifier.size(33.dp), contentAlignment = Alignment.Center) {
                                 Text(
@@ -115,7 +115,7 @@ internal fun MemberCard(
                     Modifier.fillMaxWidth().padding(vertical = 1.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    CardCaption("CHỦ THẺ / CARD HOLDER")
+                    CardCaption("CHỦ THẺ")
                     Text(
                         card
                             ?.holderName
@@ -136,7 +136,7 @@ internal fun MemberCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        CardCaption("MÃ THẺ / CARD ID")
+                        CardCaption("MÃ THẺ")
                         Box(
                             Modifier.heightIn(min = 44.dp),
                             contentAlignment = Alignment.CenterStart,
@@ -203,12 +203,12 @@ internal fun MemberCard(
         val face =
             Modifier.fillMaxWidth()
                 .shadow(
-                    12.dp,
+                    8.dp,
                     shape,
                     ambientColor = CardNavy.copy(alpha = .25f),
                     spotColor = CardNavy.copy(alpha = .25f),
                 )
-        val border = BorderStroke(1.dp, Color.White.copy(alpha = .24f))
+        val border = BorderStroke(1.dp, Color.White.copy(alpha = .16f))
         if (openDetails == null)
             Surface(face, shape = shape, color = CardNavy, border = border, content = content)
         else
@@ -227,46 +227,36 @@ internal fun Modifier.memberCardBackground() = drawWithCache {
     val base =
         Brush.linearGradient(
             0f to CardNavy,
-            .48f to Color(0xFF0B3158),
-            1f to Color(0xFF075B88),
-            end = Offset(size.width, size.height),
+            .58f to Color(0xFF1046A3),
+            1f to Color(0xFF087CE7),
+            start = Offset(0f, size.height),
+            end = Offset(size.width, 0f),
         )
-    val glow =
-        Brush.radialGradient(
-            listOf(Color(0xFF3DBEFF).copy(alpha = .42f), Color.Transparent),
-            center = Offset(size.width * .85f, size.height * .12f),
-            radius = size.width * .36f,
-        )
-    val sheen =
-        Brush.linearGradient(
-            0f to Color.Transparent,
-            .15f to Color.Transparent,
-            .4f to Color.White.copy(alpha = .09f),
-            .6f to Color.Transparent,
-            1f to Color.Transparent,
-            end = Offset(size.width, size.height * .5f),
-        )
+    val shade = Brush.verticalGradient(
+        .32f to Color.Transparent,
+        1f to Color(0xFF031633).copy(alpha = .66f),
+    )
+    // Coordinates in the same 360 x 227 viewport as card-waves.svg.
+    val x = size.width / 360f
+    val y = size.height / 227f
+    fun wave(shift: Float) = Path().apply {
+        moveTo(72f * x, (245f + shift) * y)
+        cubicTo(155f * x, (79f + shift) * y, 274f * x, (215f + shift) * y,
+            380f * x, (-42f + shift) * y)
+    }
+    val lines = List(11) { wave(it * 6f) }
+    val ribbon = wave(0f).apply {
+        lineTo(380f * x, 18f * y)
+        cubicTo(274f * x, 275f * y, 155f * x, 139f * y, 72f * x, 305f * y)
+        close()
+    }
+    val ink = Color(0xFF8DEAFF)
+    val stroke = Stroke(.8f * x)
     onDrawBehind {
         drawRect(base)
-        drawRect(glow)
-        drawRect(sheen)
-        val radius = 145.dp.toPx()
-        val center =
-            Offset(size.width + 76.dp.toPx() - radius, size.height + 130.dp.toPx() - radius)
-        val line = Color(0xFF78D6FF)
-        drawCircle(
-            line.copy(alpha = .03f),
-            radius + 48.dp.toPx(),
-            center,
-            style = Stroke(26.dp.toPx()),
-        )
-        drawCircle(
-            line.copy(alpha = .035f),
-            radius + 22.dp.toPx(),
-            center,
-            style = Stroke(22.dp.toPx()),
-        )
-        drawCircle(line.copy(alpha = .22f), radius, center, style = Stroke(1.dp.toPx()))
+        drawPath(ribbon, ink, alpha = .10f)
+        lines.forEach { drawPath(it, ink, alpha = .28f, style = stroke) }
+        drawRect(shade)
     }
 }
 
@@ -275,8 +265,8 @@ internal fun CardCaption(text: String) {
     Text(
         text,
         color = CardLabel,
-        fontSize = 8.sp,
-        lineHeight = 11.sp,
+        fontSize = 10.sp,
+        lineHeight = 13.sp,
         letterSpacing = .6.sp,
         fontWeight = FontWeight.Bold,
     )
@@ -300,7 +290,7 @@ internal fun MemberCardStatus(card: LockerCard?, modifier: Modifier) {
     Surface(
         modifier,
         shape = CircleShape,
-        color = Color(0xFF031326).copy(alpha = .55f),
+        color = CardNavy.copy(alpha = .72f),
         border = BorderStroke(1.dp, Color.White.copy(alpha = .16f)),
     ) {
         Row(

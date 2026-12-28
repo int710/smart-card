@@ -109,7 +109,7 @@ def decorate(canvas, document):
     canvas.line(19 * mm, 16 * mm, WIDTH - 19 * mm, 16 * mm)
     canvas.setFillColor(MUTED)
     canvas.setFont("Guide", 8)
-    canvas.drawString(19 * mm, 11 * mm, "Bản hướng dẫn 26/12/2026 - Local / Sandbox")
+    canvas.drawString(19 * mm, 11 * mm, "Bản hướng dẫn 29/12/2026 - Local / Sandbox")
     canvas.drawRightString(WIDTH - 19 * mm, 11 * mm, str(document.page))
     canvas.restoreState()
 
@@ -130,13 +130,13 @@ def build():
         Spacer(1, 36 * mm),
         Paragraph("SMART LOCKER<br/>PC/SC", styles["title"]),
         Paragraph("HƯỚNG DẪN SỬ DỤNG A-Z", styles["subtitle"]),
-        Paragraph("Từ cài đặt đến cấp thẻ, vận hành kiosk,<br/>Android và thanh toán ZaloPay Sandbox.", styles["subtitle"]),
+        Paragraph("Từ cài đặt đến cấp thẻ, vận hành kiosk,<br/>Android và thanh toán SePay Sandbox.", styles["subtitle"]),
         Spacer(1, 8 * mm),
-        Paragraph("<b>Cập nhật 26/12/2026</b> | Applet v5 | Windows / PowerShell", styles["body"]),
+        Paragraph("<b>Cập nhật 29/12/2026</b> | Applet v5 | Windows / PowerShell", styles["body"]),
         Spacer(1, 8 * mm),
         Paragraph("<b>Có trong phiên bản này</b><br/>Reset mật khẩu admin từng bước.<br/>Tạo hồ sơ kèm tài khoản và mật khẩu tạm tự động.<br/>Bắt buộc đổi mật khẩu trong lần đăng nhập đầu.", styles["body"]),
         Spacer(1, 13 * mm),
-        Paragraph("Đọc chương 4 khi quên mật khẩu quản trị; chương 7 khi cấp tài khoản mới; chương 11 khi demo ZaloPay chưa có merchant riêng.", styles["body"]),
+        Paragraph("Đọc chương 4 khi quên mật khẩu quản trị; chương 7 khi cấp tài khoản mới; chương 11 khi demo SePay Sandbox.", styles["body"]),
         PageBreak(),
         Paragraph("Mục lục", ParagraphStyle("ContentsTitle", parent=styles["chapter"])),
     ]

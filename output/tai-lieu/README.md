@@ -1,12 +1,16 @@
 # Báo cáo và hướng dẫn Smart Locker
 
-| Tài liệu | Nội dung |
-|---|---|
-| [Phân công nhóm 4 người](PHAN_CONG_NHOM.md) | Quân 40% (nhóm trưởng/backend), Pháo 25% (Java Card), Phúc 20% (Android), Hoàng Phong 15% (web). |
-| [Hướng dẫn A–Z (PDF)](HUONG_DAN_SU_DUNG_A_Z.pdf) | Cài đặt, tự khởi tạo database, reset mật khẩu admin, sử dụng web/Android/thẻ và ZaloPay sandbox. |
-| [Báo cáo cập nhật 26/12/2026 (Word)](SmartLocker_BaoCao_CapNhat_26-12-2026.docx) | Đã cập nhật tối thiểu 7 đoạn theo code mới; chưa hoàn tất kiểm tra phân trang Word. |
-| [Báo cáo gốc có ảnh thực nghiệm (Word)](SmartLocker_BaoCao_42Trang_AnhThucNghiem.docx) | Giữ làm bản đối chiếu, chưa áp dụng các bổ sung mới. |
-| [Ảnh thực nghiệm](SmartLocker_AnhThucNghiem.zip) | Bộ ảnh minh họa kèm báo cáo. |
-| [Sơ đồ UML](SmartLocker_SoDo_UML.zip) | Bộ sơ đồ đính kèm báo cáo. |
+Bản dùng để nộp là báo cáo cập nhật 29/12/2026. Đã chuyển phần thanh toán sang SePay, thêm hai trang phân tích CSDL gồm sơ đồ gốc và bảng tóm tắt 14 bảng, lược bỏ ảnh giao diện thanh toán cũ.
 
-Nguồn hướng dẫn có thể chỉnh sửa tại [docs/HUONG_DAN_SU_DUNG_A_Z.md](../../docs/HUONG_DAN_SU_DUNG_A_Z.md). Xuất lại PDF từ root bằng `python scripts/build-user-guide.py`; kết quả được ghi vào chính thư mục này.
+| Tài liệu | Nội dung |
+| --- | --- |
+| [Báo cáo mới nhất (Word)](SmartLocker_BaoCao_CapNhat_29-12-2026.docx) | Bản có thể chỉnh sửa |
+| [Báo cáo mới nhất (PDF)](SmartLocker_BaoCao_CapNhat_29-12-2026.pdf) | Bản xem/in |
+| [Phân tích cơ sở dữ liệu](../../docs/PHAN_TICH_CO_SO_DU_LIEU.md) | Từ điển dữ liệu và đối chiếu migration V1–V17 |
+| [Sơ đồ CSDL gốc](../../docs/assets/database/smart_locker_public.png) | Ảnh người dùng cung cấp, giữ nguyên |
+| [Hướng dẫn A–Z](HUONG_DAN_SU_DUNG_A_Z.pdf) | Cài đặt, hồ sơ, thẻ, web/Android, SePay Sandbox |
+| [Q&A bảo vệ đồ án](SmartLocker_QA_BaoVe.docx) | 40 câu kỹ thuật, 8 câu mở rộng và 16 câu theo thành viên |
+| [Phân công nhóm](PHAN_CONG_NHOM.md) | Phân công mới cho buổi bảo vệ theo tỷ lệ 40%, 30%, 25% và 5% |
+| [Sơ đồ UML](SmartLocker_SoDo_UML.zip) | Nguồn và ảnh đã cập nhật |
+
+Phần phân công trong báo cáo đã chốt được giữ nguyên. Dùng bảng phân công và Q&A riêng khi chuẩn bị bảo vệ. Có thể xuất lại [hướng dẫn Markdown](../../docs/HUONG_DAN_SU_DUNG_A_Z.md) bằng `scripts/build-user-guide.py`.

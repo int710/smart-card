@@ -1,7 +1,5 @@
 package locker.features.payment.api;
 
-import com.fasterxml.jackson.databind.JsonNode;
-
 import jakarta.servlet.http.HttpServletRequest;
 
 import locker.features.payment.application.TopupService;
@@ -71,18 +69,19 @@ public class TopupController {
                 topups.refresh(users.authenticate(request.getHeader("Authorization")), id));
     }
 
-    @PostMapping("/api/payments/zalopay/callback")
-    public Map<String, Object> callback(@RequestBody JsonNode body) {
-        try {
-            topups.callback(body);
-            return Map.of("return_code", 1, "return_message", "Success");
-        } catch (IllegalArgumentException e) {
-            return Map.of("return_code", 2, "return_message", "Invalid");
-        }
-        // Lỗi server/DB phải trả HTTP 500 để cổng gửi lại, không xác nhận đã xử lý.
+    @GetMapping(value = "/payments/sepay/checkout/{token}", produces = MediaType.TEXT_HTML_VALUE)
+    public ResponseEntity<String> sepayCheckout(@PathVariable String token) {
+        return ResponseEntity.ok()
+                .header("Cache-Control", "no-store")
+                .header("Referrer-Policy", "no-referrer")
+                .header(
+                        "Content-Security-Policy",
+                        "default-src 'none'; form-action https://pay-sandbox.sepay.vn; base-uri"
+                            + " 'none'; frame-ancestors 'none'")
+                .body(topups.checkout(token));
     }
 
-    @GetMapping(value = "/payments/zalopay/return", produces = MediaType.TEXT_HTML_VALUE)
+    @GetMapping(value = "/payments/sepay/return", produces = MediaType.TEXT_HTML_VALUE)
     public String returned() {
         return "<!doctype html><html lang='vi'><meta charset='utf-8'><meta name='viewport'"
                 + " content='width=device-width,initial-scale=1'><title>Smart"
@@ -92,13 +91,14 @@ public class TopupController {
                 + " tiền bằng PIN.</p></body></html>";
     }
 
-    @PostMapping("/api/wallet/zalopay/pending")
+    @PostMapping("/api/wallet/topups/pending")
     public ResponseEntity<?> pending(@RequestBody Map<String, Object> body) {
-        // Danh sách khoản chờ cũng cần xác minh PIN vì chứa dữ liệu tài chính.
-        return api.run(true, ctx -> topups.pending(ctx, text(body, "cardId"), body.get("pin")));
+        locker.features.card.domain.CardInput.onlyFields(body, java.util.Set.of("cardId"));
+        // Dùng phiên của đúng thẻ đã xác minh; chỉ nhận tiền mới yêu cầu nhập lại PIN.
+        return api.run(true, ctx -> topups.pending(ctx, text(body, "cardId")));
     }
 
-    @PostMapping("/api/wallet/zalopay/{id}/claim")
+    @PostMapping("/api/wallet/topups/{id}/claim")
     public ResponseEntity<?> claim(@PathVariable String id, @RequestBody Map<String, Object> body) {
         return api.run(true, ctx -> topups.claim(ctx, id, text(body, "cardId"), body.get("pin")));
     }

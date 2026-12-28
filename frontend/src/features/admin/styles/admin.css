@@ -840,6 +840,11 @@
   object-fit: cover;
   border-radius: 8px;
 }
+.admin-profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .admin-profile-grid {
   flex: 1;
   display: grid;

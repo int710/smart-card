@@ -12,11 +12,15 @@ import UserCardsPanel from "../../user/components/UserCardsPanel";
 import CardPinModal from "../../card/components/CardPinModal";
 import LockerModal from "../components/LockerModal";
 import Toast from "../../../core/ui/Toast";
+import { canUseCard, needsInitialPinChange } from "../../card/lib/cardAccess";
 
 export default function KioskPage() {
   const [activeTab, setActiveTab] = useState("kiosk");
   const [selectedLocker, setSelectedLocker] = useState(null);
   const locker = useKioskController();
+  const initialPinChange = needsInitialPinChange(locker.card);
+  const cardReady = canUseCard(locker.card);
+  const cardBlocked = locker.card.connected && !cardReady;
   const tabs = [
     ["kiosk", "Thuê & trả tủ", "01"],
     ["info", "Thông tin thẻ", "02"],
@@ -28,9 +32,9 @@ export default function KioskPage() {
     ? ["Chưa kết nối", "white"]
     : locker.card.pin.tries === 0
       ? ["ĐÃ KHÓA", "red"]
-      : !locker.card.pin.created
-        ? ["Chưa tạo PIN", "amber"]
-        : locker.card.pin.validated
+      : initialPinChange
+        ? ["Cần đổi PIN lần đầu", "amber"]
+        : cardReady
           ? ["Đã xác thực", "green"]
           : ["Chưa xác thực", "white"];
 
@@ -44,9 +48,7 @@ export default function KioskPage() {
             <h1>Mọi thao tác, bắt đầu từ thẻ.</h1>
             <p>Quét thẻ, xác minh PIN và sử dụng dịch vụ an toàn tại trạm.</p>
           </div>
-          <span
-            className={`session-state ${locker.card.pin.validated ? "ready" : ""}`}
-          >
+          <span className={`session-state ${cardReady ? "ready" : ""}`}>
             <i />
             {pinStatus[0]}
           </span>
@@ -57,13 +59,7 @@ export default function KioskPage() {
               card={locker.card}
               pinStatus={pinStatus}
               onRevealBalance={() =>
-                locker.requestPin({
-                  title: "Xem số dư thẻ",
-                  onConfirm: async (pin) => {
-                    await locker.api("POST", "/api/pin/verify", { pin });
-                    await locker.api("GET", "/api/wallet/balance");
-                  },
-                })
+                locker.api("GET", "/api/wallet/balance").catch(() => {})
               }
             />
             <ReaderPanel locker={locker} />
@@ -82,6 +78,7 @@ export default function KioskPage() {
                   role="tab"
                   aria-controls={`panel-${id}`}
                   aria-selected={activeTab === id}
+                  disabled={id !== "virtual" && cardBlocked}
                   onClick={() => setActiveTab(id)}
                 >
                   <span>{number}</span>
@@ -95,15 +92,49 @@ export default function KioskPage() {
               aria-labelledby={`tab-${activeTab}`}
               className="workspace-tabpanel"
             >
-              {activeTab === "kiosk" && (
-                <KioskPanel
-                  locker={locker}
-                  selectedLocker={selectedLocker}
-                  onSelectLocker={setSelectedLocker}
-                />
+              {activeTab !== "virtual" && cardBlocked ? (
+                <section className="box" role="status">
+                  <h2>
+                    {locker.card.pin.tries === 0
+                      ? "PIN đã bị khóa"
+                      : initialPinChange
+                        ? "Bắt buộc đổi PIN lần đầu"
+                        : "Xác minh thẻ để sử dụng"}
+                  </h2>
+                  <p>
+                    {locker.card.pin.tries === 0
+                      ? "Liên hệ quản trị viên để phục hồi PIN trên thẻ."
+                      : initialPinChange
+                        ? "Nhập PIN mặc định, chọn PIN mới và xác nhận lại. Sau đó xác minh bằng PIN mới để mở các chức năng thẻ."
+                        : "Nhập PIN của thẻ để mở chức năng thuê/trả tủ, hồ sơ và ví."}
+                  </p>
+                  <button
+                    className="btn"
+                    disabled={
+                      locker.card.swiping || locker.card.pin.tries === 0
+                    }
+                    onClick={
+                      initialPinChange
+                        ? locker.requestInitialPinChange
+                        : locker.requestSessionVerification
+                    }
+                  >
+                    {initialPinChange ? "Đổi PIN lần đầu" : "Xác minh PIN"}
+                  </button>
+                </section>
+              ) : (
+                <>
+                  {activeTab === "kiosk" && (
+                    <KioskPanel
+                      locker={locker}
+                      selectedLocker={selectedLocker}
+                      onSelectLocker={setSelectedLocker}
+                    />
+                  )}
+                  {activeTab === "info" && <InfoPanel locker={locker} />}
+                  {activeTab === "money" && <WalletPanel locker={locker} />}
+                </>
               )}
-              {activeTab === "info" && <InfoPanel locker={locker} />}
-              {activeTab === "money" && <WalletPanel locker={locker} />}
               {activeTab === "virtual" && (
                 <UserCardsPanel
                   locker={locker}

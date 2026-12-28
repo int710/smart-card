@@ -35,11 +35,28 @@ public class UserAccountController {
         return Map.of("ok", true, "profiles", users.listProfiles(query));
     }
 
+    @GetMapping("/api/admin/profiles/{code}")
+    public Map<String, Object> profile(@PathVariable String code) {
+        return Map.of("ok", true, "profile", users.getProfile(code));
+    }
+
     @PostMapping("/api/admin/profiles")
     public Map<String, Object> createProfile(@RequestBody Map<String, Object> body) {
         var created = users.createProfile(body);
         return Map.of(
                 "ok", true, "profile", created.profile(), "credentials", created.credentials());
+    }
+
+    @PutMapping("/api/admin/profiles/{code}")
+    public Map<String, Object> updateProfile(
+            @PathVariable String code, @RequestBody Map<String, Object> body) {
+        return Map.of("ok", true, "profile", users.updateProfile(code, body));
+    }
+
+    @DeleteMapping("/api/admin/profiles/{code}")
+    public Map<String, Object> deleteProfile(@PathVariable String code) {
+        users.deleteProfile(code);
+        return Map.of("ok", true);
     }
 
     @PostMapping("/api/admin/profiles/{code}/account")
@@ -57,6 +74,14 @@ public class UserAccountController {
                 "card",
                 cards.provisionForProfile(
                         code, body != null && body.get("reader") instanceof String s ? s : null));
+    }
+
+    @PostMapping("/api/admin/profiles/{code}/reset-password")
+    public Map<String, Object> resetPassword(
+            @PathVariable String code, @RequestBody(required = false) Map<String, Object> body) {
+        locker.features.card.domain.CardInput.onlyFields(body == null ? Map.of() : body, Set.of());
+        var credentials = users.resetPassword(code);
+        return Map.of("ok", true, "profile", users.getProfile(code), "credentials", credentials);
     }
 
     @PostMapping("/api/user/auth/login")

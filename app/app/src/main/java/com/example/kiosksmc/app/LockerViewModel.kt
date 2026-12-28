@@ -163,6 +163,7 @@ class LockerViewModel(private val repository: AccountRepository) : ViewModel(), 
         mutable.update {
             it.copy(
                 selectedCardId = id,
+                checkoutOrderId = null,
                 operations = emptyList(),
                 page = 0,
                 totalPages = 0,
@@ -318,18 +319,39 @@ class LockerViewModel(private val repository: AccountRepository) : ViewModel(), 
             }
             return
         }
-        payment { repository.createTopup(selected.id, amount, requestKey) }
+        payment(openCheckout = true) { repository.createTopup(selected.id, amount, requestKey) }
     }
 
     override fun refreshTopup(id: String) {
-        payment { repository.refreshTopup(id) }
+        payment(openCheckout = true) { repository.refreshTopup(id) }
     }
 
-    private fun payment(block: suspend () -> TopupOrder) {
+    override fun showCheckout(id: String) {
+        val current = mutable.value
+        if (
+            current.authenticated &&
+                !current.paymentBusy &&
+                current.topups.any {
+                    it.id == id && it.cardId == current.selectedCardId && it.canOpenCheckout
+                }
+        ) mutable.update { it.copy(checkoutOrderId = id, paymentError = null) }
+    }
+
+    override fun dismissCheckout() {
+        mutable.update { it.copy(checkoutOrderId = null) }
+    }
+
+    private fun payment(openCheckout: Boolean = false, block: suspend () -> TopupOrder) {
         if (!mutable.value.authenticated || mutable.value.paymentBusy) return
         val captured = epoch
         paymentEpoch++
-        mutable.update { it.copy(paymentBusy = true, paymentError = null) }
+        mutable.update {
+            it.copy(
+                paymentBusy = true,
+                paymentError = null,
+                checkoutOrderId = if (openCheckout) null else it.checkoutOrderId,
+            )
+        }
         paymentJob =
             viewModelScope.launch {
                 try {
@@ -341,7 +363,12 @@ class LockerViewModel(private val repository: AccountRepository) : ViewModel(), 
                             it.copy(
                                 topups =
                                     listOf(order) +
-                                        it.topups.filterNot { old -> old.id == order.id }
+                                        it.topups.filterNot { old -> old.id == order.id },
+                                checkoutOrderId =
+                                    if (
+                                        openCheckout &&
+                                            order.cardId == it.selectedCardId
+                                    ) order.id else it.checkoutOrderId,
                             )
                         }
                 } catch (e: CancellationException) {
@@ -368,6 +395,7 @@ class LockerViewModel(private val repository: AccountRepository) : ViewModel(), 
         pollJob?.cancel()
         if (foreground) {
             refresh()
+            refreshOpenCheckout()
             pollJob =
                 viewModelScope.launch {
                     while (isActive) {
@@ -378,9 +406,20 @@ class LockerViewModel(private val repository: AccountRepository) : ViewModel(), 
                                 !mutable.value.submitting
                         )
                             refresh()
+                        refreshOpenCheckout()
                     }
                 }
         }
+    }
+
+    private fun refreshOpenCheckout() {
+        val state = mutable.value
+        val id = state.checkoutOrderId ?: return
+        if (state.destination == Destination.HOME && !state.paymentBusy &&
+            state.topups.any {
+                it.id == id && it.cardId == state.selectedCardId && it.paymentStatus == "PENDING"
+            }
+        ) refreshTopup(id)
     }
 
     private fun Exception.userMessage() =

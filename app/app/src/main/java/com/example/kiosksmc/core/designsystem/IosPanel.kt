@@ -1,11 +1,8 @@
 package com.example.kiosksmc.core.designsystem
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
@@ -16,23 +13,25 @@ internal fun IosPanel(
     content: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val shape = MaterialTheme.shapes.medium
+    val border = BorderStroke(1.dp, colors.outlineVariant)
     if (onClick == null)
         Surface(
             modifier,
-            shape = RoundedCornerShape(26.dp),
-            color = colors.surface.copy(alpha = .94f),
+            shape = shape,
+            color = colors.surface,
             contentColor = colors.onSurface,
-            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .6f)),
+            border = border,
             content = content,
         )
     else
         Surface(
             onClick,
             modifier,
-            shape = RoundedCornerShape(26.dp),
-            color = colors.surface.copy(alpha = .94f),
+            shape = shape,
+            color = colors.surface,
             contentColor = colors.onSurface,
-            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .6f)),
+            border = border,
             content = content,
         )
 }

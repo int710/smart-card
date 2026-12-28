@@ -14,14 +14,14 @@ package "Backend tại trạm" {
 }
 component "Applet Java Card" as C
 database "PostgreSQL\nRegistry và lịch sử" as D
-component "ZaloPay sandbox" as Z
+component "SePay sandbox" as Z
 WK ..> API : HTTP
 WA ..> API : HTTP + session / CSRF
 A ..> API : HTTP + bearer
 P ..> C : PC/SC / APDU
 S ..> D : SQL / JPA
-S ..> Z : API tạo / tra cứu đơn
-Z ..> API : callback
+S ..> Z : Form ký / API tra cứu đơn
+A ..> Z : Checkout Sandbox
 note bottom of C
 PIN, khóa, hồ sơ, ảnh và số dư
 do chip kiểm soát.

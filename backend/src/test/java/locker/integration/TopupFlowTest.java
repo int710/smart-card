@@ -12,7 +12,7 @@ import locker.features.card.application.CardContext;
 import locker.features.card.application.SmartCardService;
 import locker.features.card.domain.CardException;
 import locker.features.payment.application.TopupService;
-import locker.features.payment.infrastructure.ZaloPayGateway;
+import locker.features.payment.infrastructure.SePayGateway;
 import locker.features.user.application.UserAccountService;
 
 import org.junit.jupiter.api.*;
@@ -58,7 +58,7 @@ class TopupFlowTest {
     @Autowired TopupService topups;
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
-    @MockBean ZaloPayGateway gateway;
+    @MockBean SePayGateway gateway;
     @MockBean SmartCardService card;
     UserAccountService.Identity user;
     String cardId, token;
@@ -82,8 +82,8 @@ class TopupFlowTest {
                 "unused-test-hash");
         db.update(
                 "INSERT INTO"
-                        + " card_accounts(card_id,profile_code,assigned_username,lifecycle_status,balance,card_revision)"
-                        + " VALUES (?,?,?,'ACTIVE',50000,1)",
+                    + " card_accounts(card_id,profile_code,assigned_username,lifecycle_status,balance,card_revision)"
+                    + " VALUES (?,?,?,'ACTIVE',50000,1)",
                 cardId,
                 profile,
                 user.username());
@@ -95,12 +95,12 @@ class TopupFlowTest {
                 account);
         when(card.ensureCard(any())).thenReturn(cardId);
         when(card.isConnected()).thenReturn(true);
-        when(gateway.create(anyString(), anyString(), anyLong()))
-                .thenReturn(
-                        json.createObjectNode()
-                                .put("return_code", 1)
-                                .put("order_url", "https://sbgateway.zalopay.vn/pay"));
-        when(gateway.query(anyString())).thenReturn(json.createObjectNode().put("return_code", 3));
+        when(gateway.checkoutUrl(anyString()))
+                .thenAnswer(
+                        a -> "http://localhost:7816/payments/sepay/checkout/" + a.getArgument(0));
+        when(gateway.form(anyString(), anyLong())).thenReturn("<form>SePay</form>");
+        when(gateway.query(anyString()))
+                .thenReturn(json.createObjectNode().put("status", "PENDING"));
     }
 
     @AfterAll
@@ -115,14 +115,13 @@ class TopupFlowTest {
 
     String paidOrder() {
         String id = (String) create().get("id");
-        when(gateway.verifyCallback(any()))
+        when(gateway.query(id))
                 .thenReturn(
                         json.createObjectNode()
-                                .put("app_trans_id", id)
-                                .put("app_user", user.accountId().toString())
+                                .put("status", "PAID")
                                 .put("amount", 100000)
-                                .put("zp_trans_id", "123456" + System.nanoTime()));
-        topups.callback(json.createObjectNode());
+                                .put("transactionId", "txn-" + System.nanoTime()));
+        topups.refresh(user, id);
         return id;
     }
 
@@ -132,12 +131,52 @@ class TopupFlowTest {
     }
 
     @Test
+    void checkoutIsIdempotentAndOnlyAuthenticatedQueryCanConfirm() {
+        var key = UUID.randomUUID();
+        var order = topups.create(user, cardId, 100000, key);
+        String id = (String) order.get("id");
+        assertEquals("SEPAY", order.get("provider"));
+        assertEquals(id, topups.create(user, cardId, 100000, key).get("id"));
+        String token =
+                db.queryForObject(
+                        "SELECT checkout_token::text FROM payment_orders WHERE id=?",
+                        String.class,
+                        id);
+        assertTrue(topups.checkout(token).contains("SePay"));
+        when(gateway.query(id))
+                .thenReturn(
+                        json.createObjectNode()
+                                .put("status", "PAID")
+                                .put("amount", 100000)
+                                .put("transactionId", "sepay-test-uuid"));
+        assertEquals("PAID", topups.refresh(user, id).get("paymentStatus"));
+        assertThrows(IllegalArgumentException.class, () -> topups.checkout(token));
+        assertEquals("WAITING", credit(id));
+        verifyNoInteractions(card);
+    }
+
+    @Test
+    void expiryHidesCheckoutWithoutAssumingPaymentFailure() {
+        var order = create();
+        String id = (String) order.get("id");
+        assertNotNull(order.get("checkoutPath"));
+        db.update(
+                "UPDATE payment_orders SET created_at=now()-interval '16 minutes' WHERE id=?", id);
+        var expired = topups.refresh(user, id);
+        assertEquals("PENDING", expired.get("paymentStatus"));
+        assertEquals(0L, expired.get("paymentRemainingMs"));
+        assertNull(expired.get("checkoutPath"));
+        assertNull(expired.get("orderUrl"));
+        verifyNoInteractions(card);
+    }
+
+    @Test
     void createIsIdempotentAndDoesNotChangeChipSnapshot() {
         UUID key = UUID.randomUUID();
         var first = topups.create(user, cardId, 100000, key);
         var second = topups.create(user, cardId, 100000, key);
         assertEquals(first.get("id"), second.get("id"));
-        verify(gateway, times(1)).create(anyString(), eq(user.accountId().toString()), eq(100000L));
+        verify(gateway, times(1)).checkoutUrl(anyString());
         assertThrows(
                 IllegalArgumentException.class, () -> topups.create(user, cardId, 200000, key));
         assertEquals(
@@ -148,11 +187,11 @@ class TopupFlowTest {
     }
 
     @Test
-    void duplicateCallbackDoesNotGrantTwoClaims() {
+    void duplicateConfirmationDoesNotGrantTwoClaims() {
         String id = paidOrder();
-        topups.callback(json.createObjectNode());
+        topups.refresh(user, id);
         assertEquals("WAITING", credit(id));
-        when(card.topupFromPayment(any(), any(), any(), eq("ZALOPAY:" + id)))
+        when(card.topupFromPayment(any(), any(), any(), eq("TOPUP:" + id)))
                 .thenReturn(Map.of("balance", 150000));
         topups.claim(new CardContext(), id, cardId, "123456");
         assertEquals("CREDITED", credit(id));
@@ -160,6 +199,34 @@ class TopupFlowTest {
                 IllegalArgumentException.class,
                 () -> topups.claim(new CardContext(), id, cardId, "123456"));
         verify(card, times(1)).topupFromPayment(any(), any(), any(), anyString());
+    }
+
+    @Test
+    void pendingUsesExistingSessionAndClaimRetainsItAfterSuccess() {
+        String id = paidOrder();
+        var pending = topups.pending(new CardContext(), cardId);
+        assertEquals(1, ((List<?>) pending.get("orders")).size());
+        verify(card).requireVerifiedSession(any());
+        verify(card, never()).verifyPin(any(), any());
+        verify(card, never()).logout(any());
+        when(card.topupFromPayment(any(), any(), any(), eq("TOPUP:" + id)))
+                .thenReturn(Map.of("balance", 150000));
+        topups.claim(new CardContext(), id, cardId, "123456");
+        verify(card).verifyPin(any(), eq("123456"));
+        verify(card, never()).logout(any());
+    }
+
+    @Test
+    void pendingRequiresVerifiedSessionAndCorrectCard() {
+        paidOrder();
+        doThrow(new CardException("Chưa xác minh", 403, "6982", null))
+                .when(card)
+                .requireVerifiedSession(any());
+        assertThrows(CardException.class, () -> topups.pending(new CardContext(), cardId));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> topups.pending(new CardContext(), "OTHER-CARD"));
+        verify(card, never()).topupFromPayment(any(), any(), any(), anyString());
     }
 
     @Test
@@ -185,11 +252,11 @@ class TopupFlowTest {
         db.update("UPDATE payment_orders SET credit_status='REVIEW' WHERE id=?", previousId);
         db.update(
                 "INSERT INTO"
-                        + " card_operations(id,card_id,operation_type,status,amount,details,created_at)"
-                        + " VALUES (?,?,'TOPUP','SUCCEEDED',100000,?,CURRENT_TIMESTAMP)",
+                    + " card_operations(id,card_id,operation_type,status,amount,details,created_at)"
+                    + " VALUES (?,?,'TOPUP','SUCCEEDED',100000,?,CURRENT_TIMESTAMP)",
                 UUID.randomUUID(),
                 previousCard,
-                "ZALOPAY:" + previousId);
+                "TOPUP:" + previousId);
 
         fixture();
         topups.list(user);
@@ -208,7 +275,7 @@ class TopupFlowTest {
             String id = (String) create().get("id");
             db.update(
                     "UPDATE payment_orders SET created_at=CURRENT_TIMESTAMP-INTERVAL '2"
-                            + " minutes',checked_at=CURRENT_TIMESTAMP-INTERVAL '61 seconds' WHERE id=?",
+                        + " minutes',checked_at=CURRENT_TIMESTAMP-INTERVAL '61 seconds' WHERE id=?",
                     id);
         }
         String newestId = (String) create().get("id");
@@ -248,37 +315,39 @@ class TopupFlowTest {
                 () -> topups.claim(new CardContext(), id, cardId, "123456"));
         db.update(
                 "INSERT INTO"
-                        + " card_operations(id,card_id,operation_type,status,amount,details,created_at)"
-                        + " VALUES (?,?,'TOPUP','SUCCEEDED',100000,?,CURRENT_TIMESTAMP)",
+                    + " card_operations(id,card_id,operation_type,status,amount,details,created_at)"
+                    + " VALUES (?,?,'TOPUP','SUCCEEDED',100000,?,CURRENT_TIMESTAMP)",
                 UUID.randomUUID(),
                 cardId,
-                "ZALOPAY:" + id);
+                "TOPUP:" + id);
         topups.list(user);
         assertEquals("CREDITED", credit(id));
         verify(card, times(1)).topupFromPayment(any(), any(), any(), anyString());
     }
 
     @Test
-    void timeoutKeepsOrderAndSameRequestDoesNotResubmit() {
-        UUID key = UUID.randomUUID();
-        when(gateway.create(anyString(), anyString(), anyLong()))
-                .thenThrow(new IllegalStateException("timeout"));
-        assertThrows(IllegalStateException.class, () -> topups.create(user, cardId, 100000, key));
-        var existing = topups.create(user, cardId, 100000, key);
-        assertEquals("PENDING", existing.get("paymentStatus"));
-        assertNull(existing.get("orderUrl"));
-        verify(gateway, times(1)).create(anyString(), anyString(), anyLong());
+    void queryTransportErrorsKeepOrderPendingAndAllowRetry() {
+        String id = (String) create().get("id");
+        when(gateway.query(id)).thenThrow(new IllegalStateException("timeout"));
+        assertThrows(IllegalStateException.class, () -> topups.refresh(user, id));
+        assertEquals("PENDING", topups.list(user).get(0).get("paymentStatus"));
+        assertNull(
+                db.queryForObject(
+                        "SELECT checked_at FROM payment_orders WHERE id=?",
+                        java.sql.Timestamp.class,
+                        id));
+        verifyNoInteractions(card);
     }
 
     @Test
-    void missingCallbackCanBeRecoveredByQueryAndAmountMismatchRejected() {
+    void queryConfirmsPaymentAndRejectsAmountMismatch() {
         String id = (String) create().get("id");
         when(gateway.query(id))
                 .thenReturn(
                         json.createObjectNode()
-                                .put("return_code", 1)
+                                .put("status", "PAID")
                                 .put("amount", 999)
-                                .put("zp_trans_id", "123"));
+                                .put("transactionId", "123"));
         assertThrows(IllegalArgumentException.class, () -> topups.refresh(user, id));
         assertEquals(
                 "PENDING",
@@ -288,9 +357,9 @@ class TopupFlowTest {
         when(gateway.query(id))
                 .thenReturn(
                         json.createObjectNode()
-                                .put("return_code", 1)
+                                .put("status", "PAID")
                                 .put("amount", 100000)
-                                .put("zp_trans_id", "987654321"));
+                                .put("transactionId", "987654321"));
         assertEquals("PAID", topups.refresh(user, id).get("paymentStatus"));
     }
 
@@ -353,21 +422,17 @@ class TopupFlowTest {
     }
 
     @Test
-    void providerExpiryIsFinalButQueryConfigurationErrorsAreNotPaymentFailures() {
-        String expired = (String) create().get("id");
-        when(gateway.query(expired))
-                .thenReturn(
-                        json.createObjectNode().put("return_code", 2).put("sub_return_code", -54));
-        assertEquals("FAILED", topups.refresh(user, expired).get("paymentStatus"));
-        String unknown = (String) create().get("id");
-        when(gateway.query(unknown))
-                .thenReturn(
-                        json.createObjectNode().put("return_code", 2).put("sub_return_code", -402));
-        assertEquals("PENDING", topups.refresh(user, unknown).get("paymentStatus"));
+    void providerCancellationStopsCheckout() {
+        String id = (String) create().get("id");
+        when(gateway.query(id)).thenReturn(json.createObjectNode().put("status", "FAILED"));
+        var order = topups.refresh(user, id);
+        assertEquals("FAILED", order.get("paymentStatus"));
+        assertNull(order.get("orderUrl"));
+        assertEquals("WAITING", credit(id));
     }
 
     @Test
-    void mobileCreateCallbackAndKioskClaimHttpRoundTrip() throws Exception {
+    void mobileCreateQueryAndKioskClaimHttpRoundTrip() throws Exception {
         String response =
                 mvc.perform(
                                 post("/api/user/topups")
@@ -388,31 +453,29 @@ class TopupFlowTest {
                         .getResponse()
                         .getContentAsString();
         String id = json.readTree(response).path("order").path("id").asText();
-        when(gateway.verifyCallback(any()))
+        when(gateway.query(id))
                 .thenReturn(
                         json.createObjectNode()
-                                .put("app_trans_id", id)
-                                .put("app_user", user.accountId().toString())
+                                .put("status", "PAID")
                                 .put("amount", 100000)
-                                .put("zp_trans_id", "555" + System.nanoTime()));
+                                .put("transactionId", "http-test-txn"));
         mvc.perform(
-                        post("/api/payments/zalopay/callback")
-                                .contentType("application/json")
-                                .content("{}"))
+                        post("/api/user/topups/" + id + "/refresh")
+                                .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.return_code").value(1));
+                .andExpect(jsonPath("$.order.paymentStatus").value("PAID"));
         mvc.perform(
-                        post("/api/wallet/zalopay/pending")
+                        post("/api/wallet/topups/pending")
                                 .contentType("application/json")
-                                .content(
-                                        json.writeValueAsString(
-                                                Map.of("cardId", cardId, "pin", "123456"))))
+                                .content(json.writeValueAsString(Map.of("cardId", cardId))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.orders[0].id").value(id));
+        verify(card).requireVerifiedSession(any());
+        verify(card, never()).verifyPin(any(), any());
         when(card.topupFromPayment(any(), any(), any(), anyString()))
                 .thenReturn(Map.of("balance", 150000));
         mvc.perform(
-                        post("/api/wallet/zalopay/" + id + "/claim")
+                        post("/api/wallet/topups/" + id + "/claim")
                                 .contentType("application/json")
                                 .content(
                                         json.writeValueAsString(
@@ -438,13 +501,15 @@ class TopupFlowTest {
             db.update(
                     "INSERT INTO "
                             + upgradeSchema
-                            + ".card_accounts(card_id,chip_id,balance,lifecycle_status) VALUES (?,?,50000,'ACTIVE')",
+                            + ".card_accounts(card_id,chip_id,balance,lifecycle_status) VALUES"
+                            + " (?,?,50000,'ACTIVE')",
                     legacy,
                     locker.features.card.domain.CardIdCodec.chipId(legacy));
             db.update(
                     "INSERT INTO "
                             + upgradeSchema
-                            + ".card_id_reservations(card_id,chip_id,date_key,serial_number) VALUES (?,?,?,1)",
+                            + ".card_id_reservations(card_id,chip_id,date_key,serial_number) VALUES"
+                            + " (?,?,?,1)",
                     legacy,
                     locker.features.card.domain.CardIdCodec.chipId(legacy),
                     "261211");
@@ -471,7 +536,8 @@ class TopupFlowTest {
             db.update(
                     "INSERT INTO "
                             + upgradeSchema
-                            + ".card_accounts(card_id,chip_id,balance,lifecycle_status,pin_change_required) VALUES (?,?,0,'ISSUED_INACTIVE',TRUE)",
+                            + ".card_accounts(card_id,chip_id,balance,lifecycle_status,pin_change_required)"
+                            + " VALUES (?,?,0,'ISSUED_INACTIVE',TRUE)",
                     "KIOSK202612240000002",
                     locker.features.card.domain.CardIdCodec.chipId("KIOSK202612240000002"));
             assertEquals(
@@ -482,6 +548,76 @@ class TopupFlowTest {
         } finally {
             assertTrue(upgradeSchema.matches("locker_upgrade_[a-f0-9]{12}"));
             db.execute("DROP SCHEMA IF EXISTS " + upgradeSchema + " CASCADE");
+        }
+    }
+
+    @Test
+    void upgradePreservesLegacyPaidOrderAndJournalForReconciliation() {
+        String schema =
+                "locker_upgrade_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        try {
+            var flyway =
+                    org.flywaydb.core.Flyway.configure()
+                            .dataSource(db.getDataSource())
+                            .schemas(schema)
+                            .defaultSchema(schema);
+            flyway.target("16").load().migrate();
+            UUID account = UUID.randomUUID();
+            db.update(
+                    "INSERT INTO "
+                            + schema
+                            + ".user_profiles(profile_code,full_name) VALUES ('TEST','Demo')");
+            db.update(
+                    "INSERT INTO "
+                            + schema
+                            + ".user_accounts(id,profile_code,username,password_hash) VALUES"
+                            + " (?,'TEST','demo','test')",
+                    account);
+            db.update(
+                    "INSERT INTO "
+                            + schema
+                            + ".card_accounts(card_id,profile_code,balance,lifecycle_status) VALUES"
+                            + " ('CARD','TEST',150000,'ACTIVE')");
+            db.update(
+                    "INSERT INTO "
+                            + schema
+                            + ".payment_orders(id,account_id,card_id,request_key,amount,payment_status,credit_status,provider_transaction)"
+                            + " VALUES ('old-order',?,'CARD',?,100000,'PAID','REVIEW','old-txn')",
+                    account,
+                    UUID.randomUUID());
+            db.update(
+                    "INSERT INTO "
+                            + schema
+                            + ".card_operations(id,card_id,operation_type,status,amount,details,created_at)"
+                            + " VALUES (?,'CARD','TOPUP','SUCCEEDED',100000,?,CURRENT_TIMESTAMP)",
+                    UUID.randomUUID(),
+                    "ZALOPAY:old-order");
+            flyway.target("17").load().migrate();
+            assertEquals(
+                    "LEGACY",
+                    db.queryForObject(
+                            "SELECT provider FROM "
+                                    + schema
+                                    + ".payment_orders WHERE id='old-order'",
+                            String.class));
+            assertEquals(
+                    "PAID",
+                    db.queryForObject(
+                            "SELECT payment_status FROM "
+                                    + schema
+                                    + ".payment_orders WHERE id='old-order'",
+                            String.class));
+            assertEquals(
+                    "TOPUP:old-order",
+                    db.queryForObject(
+                            "SELECT details FROM " + schema + ".card_operations", String.class));
+            assertEquals(
+                    150000L,
+                    db.queryForObject(
+                            "SELECT balance FROM " + schema + ".card_accounts", Long.class));
+        } finally {
+            assertTrue(schema.matches("locker_upgrade_[a-f0-9]{12}"));
+            db.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
         }
     }
 }

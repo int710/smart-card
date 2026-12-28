@@ -9,7 +9,7 @@ rectangle "Web admin và backend Smart Locker" {
  usecase "Vòng đời trên chip\nvà phục hồi PIN" as A3
  usecase "Tra cứu thẻ,\nsnapshot, thao tác" as A4
  usecase "Cấu hình tủ\nvà xem lượt thuê" as A5
- usecase "Theo dõi đơn\nZaloPay" as A6
+ usecase "Theo dõi đơn\nSePay" as A6
  usecase "Điều khiển\nmô phỏng tủ" as A7
  usecase "Kiểm tra\nkhóa quản trị thẻ" as AUTH
 }

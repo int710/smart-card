@@ -1,5 +1,7 @@
 package locker.features.user.application;
 
+import locker.features.card.domain.CardException;
+import locker.features.card.domain.CardInput;
 import locker.shared.security.PasswordHasher;
 
 import org.springframework.dao.DuplicateKeyException;
@@ -11,8 +13,10 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.sql.Timestamp;
+import java.text.Normalizer;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.Supplier;
 
 @Service
 public class UserAccountService {
@@ -32,6 +36,9 @@ public class UserAccountService {
 
     public record Identity(UUID accountId, String profileCode, String username) {}
 
+    private record ProfileFields(
+            String fullName, String dateOfBirth, String hometown, String phone, String email) {}
+
     private final JdbcTemplate db;
     private final SecureRandom random = new SecureRandom();
     private final String dummyHash = PasswordHasher.hash("unused-account-password");
@@ -42,15 +49,16 @@ public class UserAccountService {
 
     private static final String PROFILE_SQL =
             "SELECT p.*, a.username, COALESCE(a.password_change_required,FALSE) AS"
-                + " password_change_required FROM user_profiles p LEFT JOIN user_accounts a ON"
-                + " a.profile_code=p.profile_code";
+                    + " password_change_required FROM user_profiles p LEFT JOIN user_accounts a ON"
+                    + " a.profile_code=p.profile_code";
 
     public List<Profile> listProfiles(String query) {
         String q = "%" + (query == null ? "" : query.trim().toLowerCase(Locale.ROOT)) + "%";
         return db.query(
                 PROFILE_SQL
-                        + " WHERE LOWER(p.full_name) LIKE ? OR LOWER(p.profile_code) LIKE ? OR"
-                        + " LOWER(a.username) LIKE ? ORDER BY p.created_at DESC LIMIT 500",
+                        + " WHERE p.deleted_at IS NULL AND (LOWER(p.full_name) LIKE ? OR"
+                        + " LOWER(p.profile_code) LIKE ? OR LOWER(a.username) LIKE ?)"
+                        + " ORDER BY p.created_at DESC LIMIT 500",
                 (r, n) ->
                         new Profile(
                                 r.getString("profile_code"),
@@ -69,7 +77,7 @@ public class UserAccountService {
     public Profile getProfile(String code) {
         return db
                 .query(
-                        PROFILE_SQL + " WHERE p.profile_code=?",
+                        PROFILE_SQL + " WHERE p.profile_code=? AND p.deleted_at IS NULL",
                         (r, n) ->
                                 new Profile(
                                         r.getString("profile_code"),
@@ -84,22 +92,14 @@ public class UserAccountService {
                 .stream()
                 .findFirst()
                 .orElseThrow(
-                        () -> new IllegalArgumentException("Không tìm thấy hồ sơ người dùng."));
+                        () ->
+                                new CardException(
+                                        "Không tìm thấy hồ sơ người dùng.", 404, null, null));
     }
 
     @Transactional
     public CreatedProfile createProfile(Map<String, Object> body) {
-        locker.features.card.domain.CardInput.onlyFields(
-                body, Set.of("fullName", "dateOfBirth", "hometown", "phone", "email"));
-        String name = text(body, "fullName", 64, true);
-        String dob =
-                locker.features.card.domain.CardInput.dateOfBirth(
-                        body.getOrDefault("dateOfBirth", ""));
-        String hometown = text(body, "hometown", 64, false),
-                phone = text(body, "phone", 32, false),
-                email = text(body, "email", 64, false);
-        phone = locker.features.card.domain.CardInput.contact(phone, "phone");
-        email = locker.features.card.domain.CardInput.contact(email, "email");
+        ProfileFields fields = profileFields(body);
         String code =
                 "U"
                         + UUID.randomUUID()
@@ -112,38 +112,151 @@ public class UserAccountService {
                     + " user_profiles(profile_code,full_name,date_of_birth,hometown,phone,email)"
                     + " VALUES (?,?,?,?,?,?)",
                 code,
-                name,
-                dob,
-                hometown,
-                phone,
-                email);
+                fields.fullName(),
+                fields.dateOfBirth(),
+                fields.hometown(),
+                fields.phone(),
+                fields.email());
         TemporaryCredentials credentials = generateAccount(code);
         return new CreatedProfile(getProfile(code), credentials);
+    }
+
+    @Transactional
+    public Profile updateProfile(String code, Map<String, Object> body) {
+        lockProfile(code);
+        ProfileFields fields = profileFields(body);
+        db.update(
+                "UPDATE user_profiles SET full_name=?,date_of_birth=?,hometown=?,phone=?,email=?"
+                        + " WHERE profile_code=?",
+                fields.fullName(),
+                fields.dateOfBirth(),
+                fields.hometown(),
+                fields.phone(),
+                fields.email(),
+                code);
+        // Issued card identity is signed and remains the snapshot written to the chip.
+        return getProfile(code);
+    }
+
+    @Transactional
+    public void deleteProfile(String code) {
+        lockProfile(code);
+        // Serialize against login/token creation and prevent new payment references.
+        db.queryForList("SELECT id FROM user_accounts WHERE profile_code=? FOR UPDATE", code);
+        var cards =
+                db.queryForList(
+                        "SELECT lifecycle_status FROM card_accounts WHERE profile_code=? FOR"
+                                + " UPDATE",
+                        code);
+        if (cards.stream().anyMatch(card -> !"REVOKED".equals(card.get("lifecycle_status")))) {
+            throw new CardException(
+                    "Phải thu hồi tất cả thẻ của hồ sơ trước khi xóa.", 409, null, null);
+        }
+        db.update(
+                "DELETE FROM user_access_tokens WHERE account_id IN"
+                        + " (SELECT id FROM user_accounts WHERE profile_code=?)",
+                code);
+        db.update("UPDATE user_accounts SET enabled=FALSE WHERE profile_code=?", code);
+        db.update(
+                "UPDATE user_profiles SET deleted_at=CURRENT_TIMESTAMP WHERE profile_code=?", code);
+    }
+
+    /** Keep card restoration and profile deletion mutually exclusive. */
+    @Transactional
+    public <T> T withActiveProfileLock(String code, Supplier<T> action) {
+        lockProfile(code);
+        return action.get();
+    }
+
+    private void lockProfile(String code) {
+        if (db.queryForList(
+                        "SELECT profile_code FROM user_profiles"
+                                + " WHERE profile_code=? AND deleted_at IS NULL FOR UPDATE",
+                        code)
+                .isEmpty()) {
+            throw new CardException("Không tìm thấy hồ sơ người dùng.", 404, null, null);
+        }
+    }
+
+    private static ProfileFields profileFields(Map<String, Object> body) {
+        CardInput.onlyFields(body, Set.of("fullName", "dateOfBirth", "hometown", "phone", "email"));
+        return new ProfileFields(
+                text(body, "fullName", 64, true),
+                CardInput.dateOfBirth(body.getOrDefault("dateOfBirth", "")),
+                text(body, "hometown", 64, false),
+                CardInput.contact(text(body, "phone", 32, false), "phone"),
+                CardInput.contact(text(body, "email", 64, false), "email"));
     }
 
     /** Chỉ trả mật khẩu tạm khi tạo, không lưu hoặc trả lại qua API đọc hồ sơ. */
     @Transactional
     public TemporaryCredentials generateAccount(String profileCode) {
-        if (getProfile(profileCode).username() != null)
+        lockProfile(profileCode);
+        Profile profile = getProfile(profileCode);
+        if (profile.username() != null)
             throw new IllegalArgumentException("Hồ sơ đã có tài khoản đăng nhập.");
-        String username = profileCode.toLowerCase(Locale.ROOT);
+        String baseUsername =
+                Normalizer.normalize(profile.fullName(), Normalizer.Form.NFD)
+                        .toLowerCase(Locale.ROOT)
+                        .replace('đ', 'd')
+                        .replaceAll("\\p{M}+", "")
+                        .replaceAll("[^a-z0-9]", "");
+        if (baseUsername.isEmpty()) baseUsername = "user";
+        String password = temporaryPassword();
+        String passwordHash = PasswordHasher.hash(password);
+        for (long index = 1; ; index++) {
+            String suffix = index == 1 ? "" : Long.toString(index);
+            String username =
+                    baseUsername.substring(0, Math.min(baseUsername.length(), 64 - suffix.length()))
+                            + suffix;
+            try {
+                // Let the unique constraint arbitrate names, including concurrent requests.
+                int inserted =
+                        db.update(
+                                "INSERT INTO"
+                                    + " user_accounts(id,profile_code,username,password_hash,password_change_required)"
+                                    + " VALUES (?,?,?,?,TRUE) ON CONFLICT (username) DO NOTHING",
+                                UUID.randomUUID(),
+                                profileCode,
+                                username,
+                                passwordHash);
+                if (inserted == 1) return new TemporaryCredentials(username, password);
+            } catch (DuplicateKeyException e) {
+                throw new IllegalArgumentException(
+                        "Hồ sơ đã có tài khoản hoặc tên đăng nhập bị trùng.");
+            }
+        }
+    }
+
+    /** Cấp mật khẩu tạm mới; mật khẩu cũ và mọi phiên cũ hết hiệu lực. */
+    @Transactional
+    public TemporaryCredentials resetPassword(String profileCode) {
+        lockProfile(profileCode);
+        var accounts =
+                db.queryForList(
+                        "SELECT id,username,enabled FROM user_accounts WHERE profile_code=? FOR"
+                            + " UPDATE",
+                        profileCode);
+        if (accounts.isEmpty())
+            throw new CardException("Hồ sơ chưa có tài khoản đăng nhập.", 409, null, null);
+        var account = accounts.get(0);
+        if (!Boolean.TRUE.equals(account.get("enabled")))
+            throw new CardException(
+                    "Tài khoản đã bị vô hiệu hóa; không thể cấp lại mật khẩu.", 409, null, null);
+        String password = temporaryPassword();
+        db.update(
+                "UPDATE user_accounts SET password_hash=?,password_change_required=TRUE,"
+                        + " failed_attempts=0,locked_until=NULL WHERE id=?",
+                PasswordHasher.hash(password),
+                account.get("id"));
+        db.update("DELETE FROM user_access_tokens WHERE account_id=?", account.get("id"));
+        return new TemporaryCredentials((String) account.get("username"), password);
+    }
+
+    private String temporaryPassword() {
         byte[] bytes = new byte[18];
         random.nextBytes(bytes);
-        String password = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        try {
-            db.update(
-                    "INSERT INTO"
-                        + " user_accounts(id,profile_code,username,password_hash,password_change_required)"
-                        + " VALUES (?,?,?,?,TRUE)",
-                    UUID.randomUUID(),
-                    profileCode,
-                    username,
-                    PasswordHasher.hash(password));
-        } catch (DuplicateKeyException e) {
-            throw new IllegalArgumentException(
-                    "Hồ sơ đã có tài khoản hoặc tên đăng nhập bị trùng.");
-        }
-        return new TemporaryCredentials(username, password);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     @Transactional(noRollbackFor = SecurityException.class)
@@ -213,9 +326,9 @@ public class UserAccountService {
         var rows =
                 db.query(
                         "SELECT a.id,a.profile_code,a.username,a.password_change_required FROM"
-                            + " user_access_tokens t JOIN user_accounts a ON a.id=t.account_id"
-                            + " WHERE t.token_hash=? AND t.expires_at>CURRENT_TIMESTAMP AND"
-                            + " a.enabled=TRUE",
+                                + " user_access_tokens t JOIN user_accounts a ON a.id=t.account_id"
+                                + " WHERE t.token_hash=? AND t.expires_at>CURRENT_TIMESTAMP AND"
+                                + " a.enabled=TRUE",
                         (r, n) -> {
                             if (!allowPasswordChange && r.getBoolean("password_change_required"))
                                 throw new locker.features.user.domain.UserForbiddenException(

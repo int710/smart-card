@@ -19,8 +19,13 @@ object ApiJson {
             json.getLong("amount"),
             json.getString("paymentStatus"),
             json.getString("creditStatus"),
-            if (json.isNull("orderUrl")) null
-            else json.optString("orderUrl").takeIf { it.isNotBlank() },
+            orderUrl = json.optionalText("orderUrl"),
+            provider = json.optString("provider", "SEPAY"),
+            expiresAtMs = json.optionalLong("paymentRemainingMs")?.let {
+                System.currentTimeMillis() + it.coerceIn(0L, 900_000L)
+            } ?: json.optionalText("createdAt")?.let {
+                runCatching { java.time.Instant.parse(it).plusSeconds(900).toEpochMilli() }.getOrNull()
+            },
         )
 
     private fun JSONObject.text(key: String) = if (isNull(key)) "" else optString(key, "")

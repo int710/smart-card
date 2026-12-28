@@ -12,12 +12,24 @@ import java.net.URLEncoder
 import org.json.JSONObject
 
 class LockerApi(private val transport: JsonHttpTransport = JsonHttpTransport()) {
+    private fun trustedTopup(value: JSONObject, session: AuthSession): TopupOrder {
+        val order=ApiJson.topup(value)
+        if(order.provider != "SEPAY") return order.copy(orderUrl=null)
+        val base=java.net.URI(session.serverUrl)
+        val path=value.optString("checkoutPath", "")
+        if (path.matches(Regex("/payments/sepay/checkout/[a-f0-9-]{36}")))
+            return order.copy(orderUrl=base.resolve(path).toString())
+        val url=runCatching { java.net.URI(order.orderUrl.orEmpty()) }.getOrNull()
+        val trusted=url!=null && url.scheme==base.scheme && url.authority==base.authority &&
+            url.path.matches(Regex("/payments/sepay/checkout/[a-f0-9-]{36}")) && url.query==null && url.fragment==null
+        return order.copy(orderUrl=if(trusted) order.orderUrl else null)
+    }
     fun topups(session: AuthSession): List<TopupOrder> = decode {
         val array =
             transport
                 .request(session.serverUrl, "api/user/topups", token = session.token)
                 .getJSONArray("orders")
-        List(array.length()) { ApiJson.topup(array.getJSONObject(it)) }
+        List(array.length()) { trustedTopup(array.getJSONObject(it), session) }
     }
 
     fun createTopup(
@@ -26,7 +38,7 @@ class LockerApi(private val transport: JsonHttpTransport = JsonHttpTransport()) 
         amount: Long,
         requestKey: String,
     ): TopupOrder = decode {
-        ApiJson.topup(
+        trustedTopup(
             transport
                 .request(
                     session.serverUrl,
@@ -38,13 +50,13 @@ class LockerApi(private val transport: JsonHttpTransport = JsonHttpTransport()) 
                         .put("amount", amount)
                         .put("requestKey", requestKey),
                 )
-                .getJSONObject("order")
+                .getJSONObject("order"), session
         )
     }
 
     fun refreshTopup(session: AuthSession, id: String): TopupOrder = decode {
         val encoded = URLEncoder.encode(id, Charsets.UTF_8.name())
-        ApiJson.topup(
+        trustedTopup(
             transport
                 .request(
                     session.serverUrl,
@@ -52,7 +64,7 @@ class LockerApi(private val transport: JsonHttpTransport = JsonHttpTransport()) 
                     "POST",
                     session.token,
                 )
-                .getJSONObject("order")
+                .getJSONObject("order"), session
         )
     }
 

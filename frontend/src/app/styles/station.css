@@ -143,12 +143,18 @@
 }
 
 .locker-app .cardvis {
+  min-height: 206px;
+  padding: clamp(14px, 5%, 20px);
   margin-bottom: 0;
   cursor: grab;
   user-select: none;
   transition:
     opacity 0.2s ease,
     transform 0.2s ease;
+}
+
+.locker-app .cardvis small {
+  color: #c9e4ff;
 }
 
 .locker-app .cardvis:active {
@@ -1672,16 +1678,16 @@ dialog.native-pin-modal .pin-pad .keys .ok:active {
   height: 13px;
   margin: 0;
   line-height: 13px;
-  font-size: 7px;
+  font-size: 10px;
 }
 .locker-app .cardvis-number span {
   margin: 3px 0 0;
   font:
-    700 9px/21px ui-monospace,
+    700 10px/16px ui-monospace,
     Consolas,
     monospace;
   letter-spacing: 0.015em;
-  white-space: nowrap;
+  white-space: normal;
 }
 .locker-app .cardvis-balance-value {
   min-height: 21px;
@@ -2279,7 +2285,7 @@ dialog.native-pin-modal .pin-pad .keys .ok:active {
 }
 @media (min-width: 761px) and (max-width: 1050px) {
   .locker-app .cardvis-number span {
-    font-size: 8px;
+    font-size: 9px;
   }
   .locker-app .cardvis-balance strong {
     font-size: 12px;

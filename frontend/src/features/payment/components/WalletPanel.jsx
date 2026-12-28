@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { vnd } from "../../../core/formatters";
-import ZaloPayClaims from "./ZaloPayClaims";
+import TopupClaims from "./TopupClaims";
 
 export default function WalletPanel({ locker }) {
   const { card, api, showToast, requestPin } = locker;
@@ -13,16 +13,14 @@ export default function WalletPanel({ locker }) {
   }, [card.connected, card.pin.validated, card.card?.id]);
   async function balance() {
     if (visible) return setVisible(false);
-    const ok = await requestPin({
-      title: "Xem số dư thẻ",
-      description: "Quét thẻ và nhập PIN để đọc số dư trực tiếp từ chip.",
-      onConfirm: async (pin) => {
-        await api("POST", "/api/pin/verify", { pin });
-        await api("GET", "/api/wallet/balance");
-      },
-    });
-    if (ok) setVisible(true);
+    try {
+      await api("GET", "/api/wallet/balance");
+      setVisible(true);
+    } catch (error) {
+      showToast(error.message, true);
+    }
   }
+
   async function transact(kind, raw) {
     const amount = Number(raw);
     setError("");
@@ -44,7 +42,7 @@ export default function WalletPanel({ locker }) {
   }
   return (
     <div className="pane on">
-      <ZaloPayClaims locker={locker} />
+      <TopupClaims locker={locker} />
       <div className="wallet">
         <div className="kbar">
           <div>
@@ -63,7 +61,7 @@ export default function WalletPanel({ locker }) {
             {visible ? "Ẩn số dư" : "Xem số dư"}
           </button>
         </div>
-        <small>Xác minh bằng bàn phím PIN trong cửa sổ riêng.</small>
+        <small>Nạp tiền, thanh toán và lấy đồ cần nhập lại PIN.</small>
       </div>
       {error && (
         <p className="msg" role="alert">

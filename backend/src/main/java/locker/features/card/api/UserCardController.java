@@ -87,8 +87,8 @@ public class UserCardController {
             HttpServletRequest request) {
         var user = users.authenticate(request.getHeader("Authorization"));
         service.requireOwner(cardId, user.profileCode());
-        locker.features.card.domain.CardInput.onlyFields(body, java.util.Set.of("pin"));
-        return Map.of("ok", true, "card", service.syncForUser(cardId, body.get("pin")));
+        locker.features.card.domain.CardInput.onlyFields(body, java.util.Set.of());
+        return Map.of("ok", true, "card", service.syncForUser(cardId));
     }
 
     private static String string(Map<String, Object> body, String key) {

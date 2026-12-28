@@ -7,11 +7,7 @@ spring.datasource.password=REPLACE_WITH_POSTGRES_PASSWORD
 # Chạy ./scripts/set-admin-password.ps1 tại root để tạo hash, không ghi mật khẩu rõ.
 locker.admin.password-hash=
 
-# Public trial merchant: use scripts/start-zalopay-sandbox.ps1 (see docs/ZALOPAY_SANDBOX.md).
-# Optional private merchant configuration; never commit the real local file.
-locker.zalopay.app-id=
-locker.zalopay.key1=
-locker.zalopay.key2=
-locker.zalopay.base-url=https://sb-openapi.zalopay.vn/v2
-locker.zalopay.callback-url=https://YOUR_PUBLIC_BACKEND/api/payments/zalopay/callback
-locker.zalopay.return-url=https://YOUR_PUBLIC_BACKEND/payments/zalopay/return
+
+# Nhóm dùng chung SePay Sandbox theo docs/SEPAY_SANDBOX.md.
+# Chỉ bỏ dấu # nếu cần ghi đè địa chỉ trong application-sepay-local.properties.
+# locker.sepay.public-url=http://10.0.2.2:7816

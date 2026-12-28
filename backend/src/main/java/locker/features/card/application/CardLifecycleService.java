@@ -119,7 +119,8 @@ public class CardLifecycleService {
                     "Thẻ cũ chưa gắn hồ sơ. Tạo hồ sơ và cấp lại xuống applet từ mục Người dùng.");
         if (!"PERSONALIZING".equals(card.getLifecycleStatus()))
             throw new IllegalArgumentException(
-                    "Chỉ tiếp tục cấp đúng thẻ đang cấp dở. Thẻ đã cấp/thu hồi không được dùng để cấp một mã khác qua URL này.");
+                    "Chỉ tiếp tục cấp đúng thẻ đang cấp dở. Thẻ đã cấp/thu hồi không được dùng để"
+                        + " cấp một mã khác qua URL này.");
         return provisionForProfile(card.getProfileCode(), null);
     }
 
@@ -140,7 +141,7 @@ public class CardLifecycleService {
 
     public Map<String, Object> updateExtendedData(String cardId, Map<String, Object> body) {
         if (body.keySet().stream()
-                .anyMatch(key -> !Set.of("pin", "phone", "email", "quequan").contains(key)))
+                .anyMatch(key -> !Set.of("phone", "email", "quequan").contains(key)))
             throw new IllegalArgumentException(
                     "Chỉ được sửa điện thoại, email và quê quán khi có thẻ và PIN.");
         synchronized (smartCard) {
@@ -152,12 +153,12 @@ public class CardLifecycleService {
         return toUserMap(getOrThrow(cardId));
     }
 
-    public Map<String, Object> syncForUser(String cardId, Object pin) {
+    public Map<String, Object> syncForUser(String cardId) {
         synchronized (smartCard) {
             CardContext ctx = new CardContext();
             if (!cardId.equals(smartCard.ensureCard(ctx)))
                 throw new IllegalArgumentException("Hãy đặt đúng thẻ của bạn trong đầu đọc.");
-            smartCard.syncArchive(ctx, pin);
+            smartCard.syncArchive(ctx);
         }
         return toUserMap(getOrThrow(cardId));
     }
@@ -195,6 +196,17 @@ public class CardLifecycleService {
     }
 
     public synchronized Map<String, Object> adminAction(String cardId, String action) {
+        if ("restore".equals(action)) {
+            String profileCode = getOrThrow(cardId).getProfileCode();
+            if (profileCode != null) {
+                return users.withActiveProfileLock(
+                        profileCode, () -> performAdminAction(cardId, action));
+            }
+        }
+        return performAdminAction(cardId, action);
+    }
+
+    private Map<String, Object> performAdminAction(String cardId, String action) {
         CardAccountEntity entity = getOrThrow(cardId);
         if ("report-unusable".equals(action)) {
             synchronized (smartCard) {
@@ -212,7 +224,8 @@ public class CardLifecycleService {
         if ("delete".equals(action)) {
             if (!"REVOKED".equals(entity.getLifecycleStatus()))
                 throw new IllegalArgumentException(
-                        "Thu hồi thẻ trước khi xóa khỏi danh sách. Lịch sử giao dịch vẫn được giữ.");
+                        "Thu hồi thẻ trước khi xóa khỏi danh sách. Lịch sử giao dịch vẫn được"
+                            + " giữ.");
             requireNoOpenRentals(cardId);
             entity.setDeletedAt(Instant.now());
             cards.saveAndFlush(entity);

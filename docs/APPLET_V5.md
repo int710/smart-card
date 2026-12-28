@@ -104,7 +104,7 @@ Phạm vi này xác thực **thẻ với host**. Backend/trạm vẫn là thành
 
 - **Còn đọc được chip:** admin xác thực bằng khóa quản trị riêng của đúng thẻ, yêu cầu đặt lại PIN. Chip dùng bản bọc phục hồi nội bộ để bọc lại cùng master key theo PIN mặc định mới. Số dư, ảnh, hồ sơ, ID và cặp RSA được giữ. Người dùng bắt buộc đổi PIN mặc định lần nữa; hệ thống không khôi phục hoặc tiết lộ PIN cũ.
 - **Thẻ mất/hỏng không đọc được:** dùng **Báo mất / hỏng** trên trang quản trị. Server đánh dấu REVOKED, ghi thời điểm báo và không chấp nhận thẻ nữa; không báo rằng đã ghi thu hồi xuống chip. Chỉ cho phép khi không còn lượt thuê mở; nếu còn phải giải quyết nghiệp vụ trước. Sau đó cấp thẻ trắng mới với ID/master key/RSA mới, giữ lịch sử thẻ cũ.
-- Không tự lấy snapshot số dư SQL cộng sang thẻ mới; không tự chuyển các đơn ZaloPay đã trả/chưa nhận. Các khoản này cần đối soát có bằng chứng riêng.
+- Không tự lấy snapshot số dư SQL cộng sang thẻ mới; không tự chuyển các đơn SePay đã trả/chưa nhận. Các khoản này cần đối soát có bằng chứng riêng.
 - Nếu tìm lại thẻ, khôi phục cần đúng chip/khóa quản trị và không được có thẻ thay thế còn hiệu lực cho cùng hồ sơ. Backend xử lý cả trường hợp chip vẫn ACTIVE và chip đã khóa quản trị.
 
 ## Tính nguyên tử và giới hạn nghiệm thu
@@ -131,9 +131,23 @@ CAP: `jcide-applet/build/locker/javacard/locker.cap`. Package AID `1122334455667
 
 Tại `frontend/`: `npm.cmd run test:pin`, `npm.cmd run build:backend`. Tại `app/`, dùng JBR của Android Studio rồi chạy `./gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`.
 
-Backend chạy như trước; `scripts/start-zalopay-sandbox.ps1` vẫn dùng được. Flyway áp dụng V11/V12 khi khởi động bản backend mới. Không xóa schema/lịch sử, không sửa migration cũ để ép chạy.
+Backend chạy như trước bằng Maven hoặc JAR. Flyway áp dụng V11/V12 khi khởi động bản backend mới. Không xóa schema/lịch sử, không sửa migration cũ để ép chạy.
 
 Chỉ cài CAP v5 lên môi trường/thẻ thử nghiệm trắng đã chọn. Nếu cài lại applet đang có dữ liệu thì master key và dữ liệu cũ không tự chuyển sang applet mới; cần xử lý dữ liệu/thẻ đó trước.
+
+## Tối ưu đường đọc tại trạm
+
+Cập nhật host/web ngày 28/12/2026, giữ nguyên applet và tham số PBKDF2:
+
+- Sau xác minh PIN, kiosk dùng `GET /api/card/details` để đọc hồ sơ cơ bản và số dư trong cùng một request. Endpoint vẫn kiểm tra đúng thẻ, trạng thái cấp phát và quyền PIN trên chip; không đọc ảnh.
+- Chọn **Thông tin thẻ → Đọc hồ sơ và ảnh** khi cần đọc ảnh từ chip. `GET /api/profile` vẫn trả hồ sơ đầy đủ và ảnh như trước. Đọc hồ sơ cơ bản không xóa ảnh đã đồng bộ trong database.
+- Phản hồi PIN mang theo trạng thái PIN và định danh thẻ hiện tại để web cập nhật trực tiếp. Các API chỉ đọc không kéo theo request đọc lại trạng thái và liệt kê đầu đọc. Giao dịch tiền, cập nhật dữ liệu và lỗi vẫn làm mới trạng thái khi phản hồi chưa chứa đủ thông tin phiên.
+- Danh sách đầu đọc được làm mới khi kết nối/ngắt kết nối hoặc khi người dùng yêu cầu. Bỏ thời gian chờ giao diện tối thiểu một giây khi kết nối; giao diện kết thúc chờ theo kết quả backend.
+- Nhật ký APDU có trường `durationMs`, đo riêng thời gian gọi PC/SC bằng đồng hồ đơn điệu. Phản hồi API có `timing.apduCount`, `timing.apduMs`, `timing.totalMs`; mục chẩn đoán hiển thị số lệnh, tổng thời gian PC/SC và thời gian backend.
+
+`totalMs` tính từ lúc tạo ngữ cảnh xử lý tới khi chuẩn bị phản hồi, bao gồm thời gian chờ khóa, nghiệp vụ và database; không phải thời gian tải/render của trình duyệt. Thời gian các lệnh và tổng thời gian request giúp xác định cần kiểm tra phía PC/SC hay phía host. Dữ liệu PIN và hồ sơ trong trace tiếp tục được che như trước. Không suy ra tốc độ JCVM/thẻ vật lý từ kiểm thử JCardSim hoặc chỉ từ số APDU giảm.
+
+Kiểm tra thủ công: kết nối thẻ, hoàn tất đổi PIN lần đầu nếu được yêu cầu, xác minh PIN, rồi mở **Chẩn đoán kết nối & nhật ký kỹ thuật**. Luồng đồng bộ cơ bản không có lệnh `Đọc ảnh`; lệnh này chỉ xuất hiện sau khi yêu cầu đọc hồ sơ và ảnh. Khi nhập sai PIN, bộ đếm phải cập nhật; khi mất kết nối trong giao dịch tiền, không tự gửi lại giao dịch.
 
 ## Kết quả đo mô phỏng
 
@@ -182,9 +196,15 @@ Kết quả cuối ngày 24/12/2026:
 | Web | 32/32 đạt; build và đồng bộ static thành công |
 | Android | 14/14 unit tests; assembleDebug/lint thành công, 0 lỗi lint và 35 cảnh báo |
 | CAP Java Card 2.2.2 | Converter 0 lỗi/0 cảnh báo, CAP 14.223 byte |
-| Runtime backend | Database public nâng V10 lên V12 thành công; web và API status HTTP 200; trang quay về qua HTTPS tunnel HTTP 200 |
+| Runtime backend | Database public nâng V10 lên V12 thành công; web và API status HTTP 200 (kiểm tra runtime lịch sử) |
 
 - Applet: 13 ca, bao gồm đổi PIN/khôi phục, ảnh 4 KB, mã trên chip, vòng đời, dữ liệu lỗi và biên số dư.
-- Backend: bộ kiểm tra có PostgreSQL thật trong schema riêng, đối soát ZaloPay, nâng cấp V10 lên V12 với thẻ cũ đã có số dư, cấp mã đồng thời, khóa/khôi phục thẻ và tích hợp backend với source applet.
+- Backend: bộ kiểm tra có PostgreSQL thật trong schema riêng, đối soát SePay, nâng cấp V10 lên V12 với thẻ cũ đã có số dư, cấp mã đồng thời, khóa/khôi phục thẻ và tích hợp backend với source applet.
 - Web: bộ kiểm tra validation và thao tác modal PIN; Android có ca đọc mã KIOSK đủ 20 ký tự và từ chối nạp khi còn yêu cầu đổi PIN.
 - Chưa chạy lại instrumentation Android và chưa cài v5 lên JCVM/thẻ đang dùng trong lượt này. Không nghiệm thu cắt nguồn vật lý hoặc thanh toán tiền thật.
+
+### Phiên PIN tại trạm
+
+Giao diện hỏi PIN khi kết nối, thanh toán, nạp tiền và lấy đồ. PIN mặc định bắt buộc đổi trước khi xác minh để mở chức năng. Đọc/sửa hồ sơ, ảnh, số dư và xem khoản SePay chờ dùng phiên đã xác minh của đúng thẻ. Sau thao tác thành công không tự đăng xuất; rút/ngắt/đổi thẻ hoặc kết thúc xác minh sẽ đóng phiên. Đổi PIN vẫn đóng phiên trên chip rồi yêu cầu xác minh PIN mới. Lỗi PIN/giao dịch có thể làm mất phiên và phải xác minh lại trước khi dùng tiếp. Mọi lần lấy đồ đều xác minh PIN mới trước khi bắt đầu trả tủ, dù không thu thêm phí. Không lưu PIN để gửi lại tự động, không đổi applet hay các tham số mật mã.
+
+Phiên PIN tại host hết hạn sau 120 giây không thao tác (có thể cấu hình). Backend kiểm tra hạn trước APDU và gửi INS05 qua tác vụ mỗi giây; không cần sửa CAP. Các lần đọc trạng thái không gia hạn. Hoạt động người dùng và lệnh dữ liệu có bảo vệ mới gia hạn; yêu cầu hoạt động gắn đúng ID phiên còn hạn. UI xóa dữ liệu, đóng hộp thoại chờ và yêu cầu xác minh lại. Giao dịch đang chạy được hoàn tất một lần, không tự gửi lại do timeout.

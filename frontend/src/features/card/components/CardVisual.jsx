@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { vnd, displayCardId } from "../../../core/formatters";
+import { canUseCard } from "../lib/cardAccess";
 
 function CardVisual({ card, pinStatus, onRevealBalance }) {
   const [label, tone] = pinStatus;
@@ -11,8 +12,13 @@ function CardVisual({ card, pinStatus, onRevealBalance }) {
     : "•••• •••• •••• ••••";
 
   useEffect(() => {
-    if (!card.connected || !card.pin.validated) setBalanceVisible(false);
-  }, [card.connected, card.card?.id, card.pin.validated]);
+    if (!canUseCard(card)) setBalanceVisible(false);
+  }, [
+    card.connected,
+    card.card?.id,
+    card.pin.validated,
+    card.pin.changeRequired,
+  ]);
 
   const startDrag = (event) => {
     if (dragFromControl.current) {
@@ -72,13 +78,13 @@ function CardVisual({ card, pinStatus, onRevealBalance }) {
           </div>
 
           <div className="cardvis-owner">
-            <small>CHỦ THẺ / CARD HOLDER</small>
+            <small>CHỦ THẺ</small>
             <strong>{card.profile?.hoten || "CHƯA ĐỌC HỒ SƠ"}</strong>
           </div>
 
           <div className="cardvis-bottom">
             <div className="cardvis-number">
-              <small>MÃ THẺ / CARD ID</small>
+              <small>MÃ THẺ</small>
               <span>{cardNumber}</span>
             </div>
             <div className="cardvis-balance">
@@ -92,7 +98,9 @@ function CardVisual({ card, pinStatus, onRevealBalance }) {
                 <button
                   type="button"
                   className="cardvis-visibility"
-                  disabled={card.swiping}
+                  disabled={
+                    card.swiping || (card.connected && !canUseCard(card))
+                  }
                   aria-label={
                     balanceVisible ? "Ẩn số dư trên thẻ" : "Hiện số dư trên thẻ"
                   }

@@ -25,6 +25,31 @@ class ApiContractTest {
         """{"cardId":"KOS261211001","profileCode":"HS001","hoTen":"Nguyễn An","lifecycleStatus":"ACTIVE","balance":null,"lastSyncedAt":null}"""
 
     @Test
+    fun sepayCheckoutOnlyOpensTheConfiguredBackendOrigin() {
+        withServer { server, base ->
+            var checkoutPath: String? = null
+            var url=base.trimEnd('/')+"/payments/sepay/checkout/11111111-1111-1111-1111-111111111111"
+            server.createContext("/api/user/topups") { request ->
+                val data=JSONObject().put("id","id").put("cardId","card").put("amount",1000)
+                    .put("paymentStatus","PENDING").put("creditStatus","WAITING")
+                    .put("provider","SEPAY").put("orderUrl",url).put("checkoutPath",checkoutPath)
+                val bytes=JSONObject().put("ok",true).put("orders",org.json.JSONArray().put(data)).toString().toByteArray()
+                request.sendResponseHeaders(200,bytes.size.toLong())
+                request.responseBody.use { it.write(bytes) }
+            }
+            val api=LockerApi()
+            val session=AuthSession("session",Long.MAX_VALUE,base)
+            assertEquals(url,api.topups(session).single().paymentUrl)
+            url="https://unsafe.example/payments/sepay/checkout/11111111-1111-1111-1111-111111111111"
+            assertNull(api.topups(session).single().paymentUrl)
+            checkoutPath="/payments/sepay/checkout/11111111-1111-1111-1111-111111111111"
+            assertEquals(base.trimEnd('/')+checkoutPath,api.topups(session).single().paymentUrl)
+            checkoutPath="//unsafe.example/payments/sepay/checkout/11111111-1111-1111-1111-111111111111"
+            assertNull(api.topups(session).single().paymentUrl)
+        }
+    }
+
+    @Test
     fun absentBalanceIsUnknownInsteadOfZeroAndProfileNullsAreEmpty() {
         val card = ApiJson.cards(JSONArray("[$cardJson]")).single()
         assertNull(card.balance)
@@ -240,6 +265,7 @@ class ApiContractTest {
                             assertEquals("KOS1", body.getString("cardId"))
                             assertEquals(100000L, body.getLong("amount"))
                             assertEquals("same-request-key", body.getString("requestKey"))
+                            assertFalse(body.has("checkout"))
                             assertFalse(body.has("pin"))
                         }
                         """{"ok":true,"order":$order}"""

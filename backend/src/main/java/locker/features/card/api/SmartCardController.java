@@ -112,12 +112,43 @@ public class SmartCardController {
         return api.run(true, card::logout);
     }
 
+    @PostMapping("/pin/activity")
+    public ResponseEntity<Map<String, Object>> activity(@RequestBody Map<String, Object> body) {
+        locker.features.card.domain.CardInput.onlyFields(
+                body, java.util.Set.of("cardId", "sessionId"));
+        return api.run(
+                true,
+                ctx ->
+                        card.keepPinSessionAlive(
+                                ctx,
+                                body.get("cardId") instanceof String id ? id : "",
+                                body.get("sessionId") instanceof String id ? id : ""));
+    }
+
+    @PostMapping("/pin/session/end")
+    public ResponseEntity<Map<String, Object>> endSession(@RequestBody Map<String, Object> body) {
+        locker.features.card.domain.CardInput.onlyFields(
+                body, java.util.Set.of("cardId", "sessionId"));
+        return api.run(
+                false,
+                ctx ->
+                        card.endPinSession(
+                                ctx,
+                                body.get("cardId") instanceof String id ? id : "",
+                                body.get("sessionId") instanceof String id ? id : ""));
+    }
+
     @GetMapping("/pin/state")
     public ResponseEntity<Map<String, Object>> pinState() {
         return api.run(true, card::pin);
     }
 
     // Hồ sơ
+    @GetMapping("/card/details")
+    public ResponseEntity<Map<String, Object>> readDetails() {
+        return api.run(true, card::readDetails);
+    }
+
     @GetMapping("/profile")
     public ResponseEntity<Map<String, Object>> readProfile() {
         return api.run(true, card::readProfile);

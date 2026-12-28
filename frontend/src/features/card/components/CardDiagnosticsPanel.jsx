@@ -17,6 +17,13 @@ export default function CardDiagnosticsPanel({ locker }) {
   return (
     <div className="pane on">
       <div className="box">
+        {locker.lastTiming && (
+          <p className="sub">
+            Yêu cầu gần nhất: {locker.lastTiming.apduCount} APDU · thời gian
+            giao tiếp {Number(locker.lastTiming.apduMs).toFixed(1)} ms · backend{" "}
+            {Number(locker.lastTiming.totalMs).toFixed(1)} ms.
+          </p>
+        )}
         <div style={{ display: "flex", justifyContent: "space-between" }}>
           <h3>Nhật ký APDU</h3>
           <button className="btn sm ghost" onClick={locker.clearLogs}>
@@ -32,7 +39,12 @@ export default function CardDiagnosticsPanel({ locker }) {
                 : entry.cmd;
             return (
               <div key={`${entry.cmd}-${index}`}>
-                <div className="l">{entry.label}</div>
+                <div className="l">
+                  {entry.label}
+                  {Number.isFinite(entry.durationMs)
+                    ? ` · ${entry.durationMs.toFixed(1)} ms`
+                    : ""}
+                </div>
                 <div className="c">→ {command}</div>
                 <div className={entry.sw === "9000" ? "ok" : "no"}>
                   ← {entry.rsp}

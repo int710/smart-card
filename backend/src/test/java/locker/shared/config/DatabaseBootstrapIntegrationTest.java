@@ -93,12 +93,12 @@ class DatabaseBootstrapIntegrationTest {
                                 "--spring.datasource.username=" + user,
                                 "--spring.datasource.password=" + password,
                                 "--locker.database.auto-create=true",
-                                "--locker.zalopay.app-id=",
+                                "--locker.sepay.merchant-id=",
                                 "--locker.legacy-json-path=target/nonexistent-bootstrap-import.json",
                                 "--spring.main.banner-mode=off")) {
                     var db = context.getBean(JdbcTemplate.class);
                     assertEquals(
-                            "13",
+                            "17",
                             db.queryForObject(
                                     "SELECT version FROM flyway_schema_history WHERE success=TRUE"
                                         + " ORDER BY installed_rank DESC LIMIT 1",

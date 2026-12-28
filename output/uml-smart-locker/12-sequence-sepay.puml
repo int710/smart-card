@@ -1,0 +1,19 @@
+@startuml
+!include style.iuml
+!pragma layout smetana
+hide footbox
+participant "Android" as A
+participant "Backend" as H
+participant "SePay Sandbox" as S
+A -> H : Tạo đơn(cardId, amount, requestKey)
+H -> H : Kiểm tra chủ thẻ ACTIVE; lưu chống lặp
+H --> A : checkoutPath, hiệu lực mở 15 phút
+A -> H : Mở checkout token
+H --> A : Form ký HMAC-SHA256
+A -> S : Gửi form, mô phỏng thanh toán
+A -> H : Kiểm tra đơn khi quay về
+H -> S : API tra cứu đơn qua HTTPS, Basic Auth
+S --> H : Trạng thái đơn và giao dịch
+H -> H : Kiểm tra ID, CAPTURED, PAYMENT/APPROVED, VND, tiền
+H --> A : PAID / WAITING; chờ nhận vào chip bằng đúng thẻ và PIN
+@enduml

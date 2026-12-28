@@ -1,28 +1,28 @@
-﻿# Sơ đồ phân tích thiết kế Smart Locker
+# Sơ đồ phân tích thiết kế Smart Locker
 
-Bộ 17 sơ đồ UML đi kèm báo cáo SmartLocker_BaoCao_40Trang_UML.docx (40 trang).
+Bộ 17 sơ đồ UML đi kèm báo cáo cập nhật 29/12/2026 trong output/tai-lieu.
 
 Mỗi sơ đồ có nguồn UTF-8 .puml, ảnh vector .svg và ảnh .png 180 dpi. Giữ style.iuml cùng thư mục khi chỉnh sửa. Báo cáo chèn PNG; SVG phù hợp phóng lớn hoặc làm slide.
 
-| Nguồn | Hình trong báo cáo | Trang |
-|---|---|---|
-| [01-usecase-overview.puml](01-usecase-overview.puml) | Hình 2.1 Use case tổng quát và các tác nhân bên ngoài | 7 |
-| [02-component.puml](02-component.puml) | Hình 2.2 Component của web Android backend cơ sở dữ liệu và applet | 8 |
-| [03-usecase-admin.puml](03-usecase-admin.puml) | Hình 2.3 Use case quản trị và xác thực thao tác trên chip | 9 |
-| [04-state-card.puml](04-state-card.puml) | Hình 2.4 State machine vòng đời thẻ và yêu cầu đổi PIN | 10 |
-| [05-activity-issue.puml](05-activity-issue.puml) | Hình 2.5 Activity cấp phát và tiếp tục phiên cá thể hóa | 11 |
-| [06-activity-pin.puml](06-activity-pin.puml) | Hình 2.6 Activity xác minh PIN và xử lý hết lượt thử | 14 |
-| [07-sequence-card-auth.puml](07-sequence-card-auth.puml) | Hình 2.8 Sequence nhận diện thẻ bằng challenge và chữ ký RSA | 19 |
-| [08-sequence-wallet.puml](08-sequence-wallet.puml) | Hình 2.9 Sequence giao dịch ví và xử lý kết quả chưa rõ | 20 |
-| [09-sequence-recovery.puml](09-sequence-recovery.puml) | Hình 2.10 Sequence phục hồi PIN bằng quyền quản trị | 21 |
-| [10-class-domain.puml](10-class-domain.puml) | Hình 2.12 Class diagram miền nghiệp vụ và quan hệ dữ liệu | 23 |
-| [11-activity-rental.puml](11-activity-rental.puml) | Hình 2.13 Activity thuê trả tủ và thanh toán phần phí còn lại | 24 |
-| [12-sequence-zalopay.puml](12-sequence-zalopay.puml) | Hình 2.14 Sequence tạo đơn và nhận callback sandbox | 25 |
-| [17-sequence-claim.puml](17-sequence-claim.puml) | Hình 2.15 Sequence nhận tiền vào chip tại kiosk | 25 |
-| [16-deployment.puml](16-deployment.puml) | Hình 3.1 Deployment các artifact tại trạm và trên điện thoại | 26 |
-| [13-class-applet.puml](13-class-applet.puml) | Hình 3.2 Class diagram bảy lớp bên trong applet | 27 |
-| [14-usecase-kiosk.puml](14-usecase-kiosk.puml) | Hình 3.3 Use case kiosk và các bước xác minh bắt buộc | 31 |
-| [15-usecase-android.puml](15-usecase-android.puml) | Hình 3.4 Use case Android và cổng thanh toán bên ngoài | 33 |
+| Nguồn | Hình trong báo cáo |
+|---|---|
+| [01-usecase-overview.puml](01-usecase-overview.puml) | Hình 2.1 Use case tổng quát và các tác nhân bên ngoài |
+| [02-component.puml](02-component.puml) | Hình 2.2 Component của web Android backend cơ sở dữ liệu và applet |
+| [03-usecase-admin.puml](03-usecase-admin.puml) | Hình 2.3 Use case quản trị và xác thực thao tác trên chip |
+| [04-state-card.puml](04-state-card.puml) | Hình 2.4 State machine vòng đời thẻ và yêu cầu đổi PIN |
+| [05-activity-issue.puml](05-activity-issue.puml) | Hình 2.5 Activity cấp phát và tiếp tục phiên cá thể hóa |
+| [06-activity-pin.puml](06-activity-pin.puml) | Hình 2.6 Activity xác minh PIN và xử lý hết lượt thử |
+| [07-sequence-card-auth.puml](07-sequence-card-auth.puml) | Hình 2.8 Sequence nhận diện thẻ bằng challenge và chữ ký RSA |
+| [08-sequence-wallet.puml](08-sequence-wallet.puml) | Hình 2.9 Sequence giao dịch ví và xử lý kết quả chưa rõ |
+| [09-sequence-recovery.puml](09-sequence-recovery.puml) | Hình 2.10 Sequence phục hồi PIN bằng quyền quản trị |
+| [10-class-domain.puml](10-class-domain.puml) | Hình 2.12 Class diagram miền nghiệp vụ và quan hệ dữ liệu |
+| [11-activity-rental.puml](11-activity-rental.puml) | Hình 2.13 Activity thuê trả tủ và thanh toán phần phí còn lại |
+| [12-sequence-sepay.puml](12-sequence-sepay.puml) | Hình 2.14 Sequence tạo đơn và truy vấn SePay Sandbox |
+| [17-sequence-claim.puml](17-sequence-claim.puml) | Hình 2.15 Sequence nhận tiền vào chip tại kiosk |
+| [16-deployment.puml](16-deployment.puml) | Hình 3.1 Deployment các artifact tại trạm và trên điện thoại |
+| [13-class-applet.puml](13-class-applet.puml) | Hình 3.2 Class diagram bảy lớp bên trong applet |
+| [14-usecase-kiosk.puml](14-usecase-kiosk.puml) | Hình 3.3 Use case kiosk và các bước xác minh bắt buộc |
+| [15-usecase-android.puml](15-usecase-android.puml) | Hình 3.4 Use case Android và cổng thanh toán bên ngoài |
 
 ## Quy ước và phạm vi
 

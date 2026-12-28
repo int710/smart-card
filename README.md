@@ -1,10 +1,14 @@
+Cập nhật thanh toán SePay Sandbox. Xem [cấu hình và cách thử](docs/SEPAY_SANDBOX.md). Đơn mới dùng SePay; lịch sử thanh toán cũ được bảo toàn.
+
 # Smart Locker PC/SC
 
 Hệ thống tủ thông minh gồm Java Card, host PC/SC bằng Spring Boot, web kiosk/quản trị và ứng dụng Android. **Chip quyết định PIN, dữ liệu thẻ và số dư ví**; backend điều phối thiết bị, tài khoản, thanh toán và đối soát. PostgreSQL lưu dữ liệu nghiệp vụ cùng bản đồng bộ từ chip.
 
 **Báo cáo và hướng dẫn:** [Thư mục tài liệu](output/tai-lieu/README.md) · [Hướng dẫn PDF A–Z](output/tai-lieu/HUONG_DAN_SU_DUNG_A_Z.pdf).
 
-**Bắt đầu sử dụng:** [Hướng dẫn A–Z](docs/HUONG_DAN_SU_DUNG_A_Z.md) — cài đặt, cấu hình, cấp thẻ, PIN, thuê/trả tủ, Android, ZaloPay demo, sao lưu và xử lý lỗi.
+**Cơ sở dữ liệu:** [Phân tích thiết kế PostgreSQL, quan hệ bảng và nghiệp vụ](docs/PHAN_TICH_CO_SO_DU_LIEU.md) · [Sơ đồ database](docs/assets/database/smart_locker_public.png).
+
+**Bắt đầu sử dụng:** [Hướng dẫn A–Z](docs/HUONG_DAN_SU_DUNG_A_Z.md) — cài đặt, cấu hình, cấp thẻ, PIN, thuê/trả tủ, Android, SePay demo, sao lưu và xử lý lỗi.
 
 | Thư mục | Nội dung |
 | --- | --- |
@@ -32,7 +36,9 @@ npm.cmd --prefix frontend ci
 java -jar backend/target/smart-locker-pcsc-1.0.jar
 ```
 
-Có thể bỏ `-Database`, `-Android`, `-Package`, `-CardKit` khi chỉ cần kiểm tra các phần tương ứng. Kiểm thử PostgreSQL dùng schema riêng, không reset dữ liệu đang dùng. Kiểm thử gọi cổng ZaloPay thật luôn cần bật riêng.
+Có thể bỏ `-Database`, `-Android`, `-Package`, `-CardKit` khi chỉ cần kiểm tra các phần tương ứng. Kiểm thử PostgreSQL dùng schema riêng, không reset dữ liệu đang dùng. Kiểm thử tự động không gọi cổng thanh toán thật.
+
+Nhóm có thể dùng [gói SePay Sandbox đã mã hóa](backend/sepay-sandbox.zip). Giải nén trực tiếp vào `backend/` bằng mật khẩu nhận riêng, kiểm tra URL trên từng máy rồi khởi động lại server. Mỗi thành viên tự cấu hình PostgreSQL và mật khẩu quản trị. Xem [hướng dẫn từng bước](docs/SEPAY_SANDBOX.md).
 
 Web kiosk: `http://localhost:7816`; quản trị: `/admin`. Trong lúc phát triển web, dùng `npm.cmd --prefix frontend run dev`. Maven đóng gói `frontend/dist` vào JAR; không copy build web vào thư mục source.
 
@@ -44,4 +50,4 @@ Artifact:
 
 Demo từ khởi động đến kết thúc: [kịch bản chạy backend, web, Android và applet v5](docs/DEMO_SCRIPT.md).
 
-Đọc [kiến trúc và quy tắc sửa code](docs/ARCHITECTURE.md), [giao thức applet v5](docs/APPLET_V5.md), [demo ZaloPay sandbox](docs/ZALOPAY_SANDBOX.md), [backend](backend/README.md) và [Android](app/README.md). Refactor này chuẩn hóa cấu trúc và quy trình kiểm tra; nghiệm thu trên phần cứng và triển khai production được mô tả riêng trong tài liệu kiến trúc.
+Đọc [kiến trúc và quy tắc sửa code](docs/ARCHITECTURE.md), [giao thức applet v5](docs/APPLET_V5.md), [demo SePay sandbox](docs/SEPAY_SANDBOX.md), [backend](backend/README.md) và [Android](app/README.md). Refactor này chuẩn hóa cấu trúc và quy trình kiểm tra; nghiệm thu trên phần cứng và triển khai production được mô tả riêng trong tài liệu kiến trúc.

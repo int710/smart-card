@@ -1,3 +1,5 @@
+Cập nhật thanh toán SePay Sandbox. Xem [cấu hình và cách thử](../docs/SEPAY_SANDBOX.md). Đơn mới mặc định SePay, đơn SePay cũ được giữ để đối soát.
+
 # KOS Smart Locker · Android
 
 Cấu trúc source/build cập nhật 24/12/2026: [kiến trúc](../docs/ARCHITECTURE.md). Build toàn bộ bằng `./scripts/verify.ps1 -Database -Android -Package -CardKit C:/JavaCardKit` tại root; applet là module Maven riêng, web được đóng gói từ `frontend/dist`.
@@ -26,7 +28,7 @@ Nút bánh răng ở màn hình đăng nhập, hoặc **Cá nhân → Kết nố
 
 ## Chức năng
 
-Đã bổ sung nạp qua ZaloPay: tạo đơn trên trang chủ → mở cổng thanh toán bằng trình duyệt → kiểm tra trạng thái → nhận tiền vào chip tại trạm bằng đúng thẻ/PIN. Xem [hướng dẫn cấu hình và báo cáo](../docs/ZALOPAY_REPORT.md). Khoản đã thanh toán chờ nhận tách riêng khỏi số dư chip; app không yêu cầu PIN.
+Tạo đơn SePay trên trang chủ, mở cửa sổ thanh toán và bấm Mở trang thanh toán. Backend trả checkoutPath, app chỉ mở theo máy chủ đã cấu hình. Trang SePay hiển thị QR và nút mô phỏng Sandbox; app không tự sinh QR. Kiểm tra đơn để xác nhận PAID, sau đó mang đúng thẻ đến trạm và nhập PIN để nhận vào chip. Xem [hướng dẫn SePay](../docs/SEPAY_SANDBOX.md).
 
 | Màn hình | Hành vi |
 | --- | --- |
@@ -52,7 +54,7 @@ POST /api/user/topups/{id}/refresh
 ### Ranh giới với smart card
 
 - **Chip vẫn là dữ liệu chính.** App hiển thị bản sao đã đồng bộ trong hệ thống, không khẳng định số dư trực tiếp từ chip. Nút làm mới tải lại API, không gọi máy đọc PC/SC.
-- App tạo đơn nạp ZaloPay từ xa; bước ghi tiền vào chip, thanh toán bằng số dư chip, cập nhật thông tin/ảnh, đổi hoặc đặt lại PIN thực hiện qua luồng trạm và xác minh thẻ/PIN. App không lưu PIN, ảnh chip hay khóa AES/RSA, không gọi API đột biến thẻ của máy trạm.
+- App tạo đơn nạp SePay từ xa; bước ghi tiền vào chip, thanh toán bằng số dư chip, cập nhật thông tin/ảnh, đổi hoặc đặt lại PIN thực hiện qua luồng trạm và xác minh thẻ/PIN. App không lưu PIN, ảnh chip hay khóa AES/RSA, không gọi API đột biến thẻ của máy trạm.
 - Trạng thái thẻ trên app là trạng thái quản trị do API trả về. API hiện không trả số lần nhập sai PIN hoặc trạng thái PIN khóa trực tiếp từ chip; app hướng dẫn kiểm tra tại trạm, không suy đoán từ trạng thái `ACTIVE`.
 - Hồ sơ tài khoản và dữ liệu cá nhân trên thẻ hiển thị ở hai phần riêng. Không hiển thị mã người dùng trên hình thẻ. Mã thẻ `KOS…` được giữ nguyên từ backend; app không tự tạo mã.
 - Số dư chưa đồng bộ hiển thị “Chưa đồng bộ”, không tự chuyển thành 0. Thu/chi chỉ tính giao dịch tài chính `SUCCEEDED`; `PENDING`, `FAILED`, `UNKNOWN` không được tính là tiền đã vào/ra thành công.
@@ -97,7 +99,7 @@ Mẫu thẻ đồng bộ với web đã được build và xác nhận lại **8
 
 Giao diện hiện tại lấy cảm hứng từ iOS / Liquid Glass, triển khai riêng bằng Jetpack Compose trên Android: xanh dương chủ đạo, thanh tab nổi dạng capsule có trạng thái chọn chuyển màu nhẹ, nền sáng có ánh xanh, nút tròn và các nhóm nội dung bo mềm. Màu chữ, nền, số tiền và trạng thái thích ứng với giao diện sáng/tối.
 
-Mặt thẻ dùng chung `MemberCard.kt` tại trang chủ, danh sách thẻ và hình minh họa đăng nhập, đối chiếu với `frontend/src/features/card/components/CardVisual.jsx` và CSS `.cardvis`: nền navy/ánh cyan, dấu SL, SMART LOCKER / MEMBER CARD, chip vàng, biểu tượng không tiếp xúc, tên chủ thẻ viết hoa và mã thẻ cùng hàng số dư. Mã thẻ được chia nhóm 4 ký tự khi hiển thị; dữ liệu, sao chép và API tiếp tục dùng mã gốc. Mã hồ sơ không xuất hiện trên mặt thẻ. Trạng thái trên app lấy từ vòng đời quản trị của thẻ do API trả về; thời điểm đồng bộ được hiển thị bên ngoài thẻ.
+Trang chủ, danh sách thẻ và màn hình đăng nhập dùng chung `MemberCard.kt`. Nền xanh và họa tiết sóng dùng cùng tọa độ với `frontend/src/app/styles/card-waves.svg` trên kiosk. Vùng dưới tối hơn để dễ đọc tên, mã thẻ và số dư. Mã thẻ được chia nhóm khi hiển thị, dữ liệu và API tiếp tục dùng mã gốc. Trạng thái trên app lấy từ vòng đời quản trị của thẻ do API trả về.
 
 Tham khảo [Materials](https://developer.apple.com/design/human-interface-guidelines/materials) và [Tab bars](https://developer.apple.com/design/human-interface-guidelines/tab-bars) trong hướng dẫn thiết kế Apple. Hiệu ứng kính được mô phỏng bằng lớp màu bán trong suốt, viền và ánh sáng, ưu tiên ở điều hướng/điều khiển. Các phần dữ liệu giữ nền rõ, dễ đọc; không dùng blur toàn màn hình hay animation chạy liên tục. Đây là giao diện Compose lấy cảm hứng từ iOS, không phải thành phần Liquid Glass gốc của UIKit.
 

@@ -10,6 +10,7 @@ import javacard.framework.AID;
 import locker.LockerCardApplet;
 import locker.features.card.domain.CardException;
 import locker.features.card.domain.CardIdCodec;
+import locker.shared.api.ApiResponseService;
 
 import org.junit.jupiter.api.*;
 
@@ -123,10 +124,53 @@ class CardAppletIntegrationTest {
     }
 
     @Test
+    void fastDetailsSkipPhotoButKeepPinChecksAndFullPhotoReadback() throws Exception {
+        String image = jpeg();
+        service.verifyPin(new CardContext(), "1234");
+        service.updatePhoto(new CardContext(), Map.of("anh", image));
+        service.logout(new CardContext());
+        var api = new ApiResponseService(service);
+        var denied = api.run(true, service::readDetails);
+        assertFalse((Boolean) denied.getBody().get("ok"));
+        assertTrue(denied.getStatusCode().is4xxClientError());
+        assertTrue(denied.getBody().containsKey("timing"));
+
+        service.verifyPin(new CardContext(), "1234");
+        commands.clear();
+        var fast = api.run(true, service::readDetails).getBody();
+        assertEquals(true, fast.get("ok"));
+        assertEquals("Test User", ((Map<?, ?>) fast.get("profile")).get("hoten"));
+        assertFalse(((Map<?, ?>) fast.get("profile")).containsKey("anh"));
+        assertEquals(0L, fast.get("balance"));
+        assertEquals(id, ((Map<?, ?>) fast.get("card")).get("id"));
+        assertFalse(commands.contains(0x13));
+        assertFalse(commands.contains(0x02));
+        int fastCount = commands.size();
+        var timing = (Map<?, ?>) fast.get("timing");
+        var logs = (List<?>) fast.get("apdu");
+        assertEquals(logs.size(), timing.get("apduCount"));
+        assertTrue(
+                ((Number) timing.get("totalMs")).doubleValue()
+                        >= ((Number) timing.get("apduMs")).doubleValue());
+        assertTrue(
+                logs.stream()
+                        .map(CardContext.ApduLog.class::cast)
+                        .allMatch(log -> log.durationMs() >= 0));
+
+        commands.clear();
+        var full = api.run(true, service::readProfile).getBody();
+        assertEquals(image, ((Map<?, ?>) full.get("profile")).get("anh"));
+        assertTrue(commands.contains(0x13));
+        assertTrue(commands.size() > fastCount);
+        verify(archive)
+                .syncProfile(eq(id), argThat(profile -> !profile.containsKey("anh")), anyLong());
+    }
+
+    @Test
     void paymentTopupWritesRealAppletAndPreservesPaymentReferenceInJournal() {
         clearInvocations(archive);
         var result =
-                service.topupFromPayment(new CardContext(), 100000, "1234", "ZALOPAY:261223_demo");
+                service.topupFromPayment(new CardContext(), 100000, "1234", "TOPUP:261223_demo");
         assertEquals(100000L, result.get("balance"));
         verify(archive)
                 .beginOperation(
@@ -135,7 +179,7 @@ class CardAppletIntegrationTest {
                         eq(100000L),
                         eq(0L),
                         anyLong(),
-                        eq("ZALOPAY:261223_demo"),
+                        eq("TOPUP:261223_demo"),
                         isNull());
         verify(archive).completeOperation(any(), eq(100000L), anyLong());
     }
@@ -143,8 +187,10 @@ class CardAppletIntegrationTest {
     @Test
     void issueActivatePhotoContactsPinAndRsaWalletWorkTogether() throws Exception {
         String image = jpeg();
+        service.verifyPin(new CardContext(), "1234");
+        commands.clear();
         var ctx = new CardContext();
-        var result = service.updatePhoto(ctx, Map.of("pin", "1234", "anh", image));
+        var result = service.updatePhoto(ctx, Map.of("anh", image));
         assertEquals(image, ((Map<?, ?>) result.get("profile")).get("anh"));
         assertTrue(
                 ctx.log.stream()
@@ -154,8 +200,6 @@ class CardAppletIntegrationTest {
                 service.updateExtended(
                         new CardContext(),
                         Map.of(
-                                "pin",
-                                "1234",
                                 "quequan",
                                 "Da Nang",
                                 "phone",
@@ -164,6 +208,11 @@ class CardAppletIntegrationTest {
                                 "new@example.com"));
         assertEquals(image, ((Map<?, ?>) result.get("profile")).get("anh"));
         assertEquals("Da Nang", ((Map<?, ?>) result.get("profile")).get("quequan"));
+        service.syncArchive(new CardContext());
+        assertFalse(commands.contains(0x02));
+        assertFalse(commands.contains(0x05));
+        assertEquals(
+                true, ((Map<?, ?>) service.pin(new CardContext()).get("pin")).get("validated"));
         service.changePin(new CardContext(), "1234", "567890");
         assertEquals(1000L, service.topup(new CardContext(), 1000, "567890").get("balance"));
         assertEquals(750L, service.pay(new CardContext(), 250, "567890").get("balance"));
@@ -184,6 +233,82 @@ class CardAppletIntegrationTest {
     }
 
     @Test
+    void profileNeedsVerifiedSessionAndEveryMoneyRequestStillNeedsItsOwnPin() {
+        var contacts =
+                Map.<String, Object>of(
+                        "quequan", "Hue", "phone", "0912345678", "email", "a@example.com");
+        assertThrows(
+                CardException.class, () -> service.updateExtended(new CardContext(), contacts));
+        service.verifyPin(new CardContext(), "1234");
+        service.updateExtended(new CardContext(), contacts);
+        service.topup(new CardContext(), 1000, "1234");
+        commands.clear();
+        service.balance(new CardContext());
+        service.readProfile(new CardContext());
+        assertFalse(commands.contains(2));
+        assertThrows(CardException.class, () -> service.pay(new CardContext(), 100, null));
+        assertThrows(CardException.class, () -> service.pay(new CardContext(), 100, "0000"));
+        assertThrows(
+                CardException.class, () -> service.updateExtended(new CardContext(), contacts));
+        service.verifyPin(new CardContext(), "1234");
+        service.disconnect();
+        service.connect(new CardContext(), null);
+        assertThrows(CardException.class, () -> service.syncArchive(new CardContext()));
+    }
+
+    @Test
+    void idleDeadlineLogsOutRealChipAndPollingCannotExtendIt() throws Exception {
+        service.setPinIdleTimeoutSeconds(1);
+        service.verifyPin(new CardContext(), "1234");
+        var connected = service.status(new CardContext());
+        var lease = (Map<?, ?>) connected.get("pinSession");
+        String oldSession = (String) lease.get("id");
+        Thread.sleep(600);
+        assertEquals(
+                true, ((Map<?, ?>) service.status(new CardContext()).get("pin")).get("validated"));
+        Thread.sleep(500);
+        commands.clear();
+        assertThrows(CardException.class, () -> service.readProfile(new CardContext()));
+        assertTrue(commands.contains(5));
+        assertFalse(commands.contains(0x11));
+        assertEquals(
+                false, ((Map<?, ?>) service.pin(new CardContext()).get("pin")).get("validated"));
+        assertThrows(
+                CardException.class,
+                () -> service.keepPinSessionAlive(new CardContext(), id, oldSession));
+        service.verifyPin(new CardContext(), "1234");
+        var renewed = (Map<?, ?>) service.connectionSnapshot().get("pinSession");
+        assertNotEquals(oldSession, renewed.get("id"));
+        assertEquals(false, service.endPinSession(new CardContext(), id, oldSession).get("ended"));
+        assertEquals(
+                true, ((Map<?, ?>) service.pin(new CardContext()).get("pin")).get("validated"));
+        assertThrows(
+                CardException.class,
+                () ->
+                        service.keepPinSessionAlive(
+                                new CardContext(), "OTHER", (String) renewed.get("id")));
+        service.keepPinSessionAlive(new CardContext(), id, (String) renewed.get("id"));
+        assertEquals(
+                true,
+                service.endPinSession(new CardContext(), id, (String) renewed.get("id"))
+                        .get("ended"));
+        assertEquals(
+                false, ((Map<?, ?>) service.pin(new CardContext()).get("pin")).get("validated"));
+    }
+
+    @Test
+    void scheduledExpiryClosesRealChipSessionWithoutAnyBrowserRequest() throws Exception {
+        service.setPinIdleTimeoutSeconds(1);
+        service.verifyPin(new CardContext(), "1234");
+        Thread.sleep(1100);
+        commands.clear();
+        service.expireIdlePinSession();
+        assertTrue(commands.contains(5));
+        assertNull(service.connectionSnapshot().get("pinSession"));
+        assertThrows(CardException.class, () -> service.balance(new CardContext()));
+    }
+
+    @Test
     void tamperedRsaProofPreventsMoneyCommand() {
         tamper = true;
         commands.clear();
@@ -199,17 +324,11 @@ class CardAppletIntegrationTest {
                 () ->
                         service.updatePhoto(
                                 new CardContext(),
-                                Map.of(
-                                        "pin",
-                                        "1234",
-                                        "anh",
-                                        Base64.getEncoder().encodeToString(new byte[4097]))));
+                                Map.of("anh", Base64.getEncoder().encodeToString(new byte[4097]))));
         assertTrue(commands.isEmpty());
         assertThrows(
                 CardException.class,
-                () ->
-                        service.updatePhoto(
-                                new CardContext(), Map.of("pin", "1234", "anh", "/9j/2Q==")));
+                () -> service.updatePhoto(new CardContext(), Map.of("anh", "/9j/2Q==")));
         assertTrue(commands.isEmpty());
     }
 

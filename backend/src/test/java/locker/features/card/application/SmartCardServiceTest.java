@@ -24,7 +24,7 @@ class SmartCardServiceTest {
     int revision, lifecycle, resume, protocolVersion, pinTries;
     static final String KEY = "00112233445566778899AABBCCDDEEFF";
     java.security.KeyPair rsa;
-    boolean locked, created, rejectPin, rejectActivation;
+    boolean locked, created, rejectPin, rejectActivation, validated;
 
     @BeforeEach
     void setup() throws Exception {
@@ -38,6 +38,7 @@ class SmartCardServiceTest {
         protocolVersion = 4;
         locked = false;
         created = false;
+        validated = false;
         rejectPin = false;
         rejectActivation = false;
         pinTries = 3;
@@ -60,6 +61,7 @@ class SmartCardServiceTest {
                             commands.add(cmd);
                             byte[] data = new byte[0];
                             if (cmd.getINS() == 2 && rejectPin) {
+                                validated = false;
                                 if (pinTries == 0)
                                     return new ResponseAPDU(new byte[] {0x69, (byte) 0x83});
                                 pinTries--;
@@ -69,6 +71,13 @@ class SmartCardServiceTest {
                             if (cmd.getINS() == 1 && rejectActivation)
                                 return new ResponseAPDU(new byte[] {0x63, (byte) 0xC0});
                             switch (cmd.getINS()) {
+                                case 2:
+                                    validated = true;
+                                    break;
+                                case 5:
+                                case 3:
+                                    validated = false;
+                                    break;
                                 case 12:
                                     var pub =
                                             (java.security.interfaces.RSAPublicKey) rsa.getPublic();
@@ -154,7 +163,10 @@ class SmartCardServiceTest {
                                 case 4:
                                     data =
                                             new byte[] {
-                                                (byte) pinTries, (byte) (created ? 1 : 0), 0, 0
+                                                (byte) pinTries,
+                                                (byte) (created ? 1 : 0),
+                                                (byte) (validated ? 1 : 0),
+                                                0
                                             };
                                     break;
                                 case 8:
@@ -261,6 +273,34 @@ class SmartCardServiceTest {
                 () -> service.changePin(new CardContext(), "123456", "123456"));
         assertTrue(commands.isEmpty());
         verifyNoInteractions(archive);
+    }
+
+    @Test
+    void firstScanOfLegacyProtocolRequiresInitialPinChangeEvenWhenPinAlreadyExists() {
+        id = HexFormat.of().parseHex("1234567890ABCDEF");
+        locked = true;
+        created = true;
+        lifecycle = 1;
+        var connection = service.connect(new CardContext(), null);
+        var pin = (Map<?, ?>) connection.get("pin");
+        assertEquals(true, pin.get("created"));
+        assertEquals(true, pin.get("changeRequired"));
+        assertEquals(false, pin.get("validated"));
+        commands.clear();
+        var error =
+                assertThrows(
+                        CardException.class, () -> service.verifyPin(new CardContext(), "123456"));
+        assertEquals(403, error.status);
+        assertTrue(error.getMessage().contains("đổi PIN lần đầu"));
+        assertTrue(commands.stream().noneMatch(command -> command.getINS() == 2));
+        verify(archive, atLeastOnce()).observePinState("1234567890ABCDEF", 3, true, true);
+
+        service.createPin(new CardContext(), "9988", "123456");
+        assertEquals(
+                false,
+                ((Map<?, ?>) service.pin(new CardContext()).get("pin")).get("changeRequired"));
+        service.verifyPin(new CardContext(), "9988");
+        assertTrue(commands.stream().anyMatch(command -> command.getINS() == 2));
     }
 
     @Test
@@ -396,19 +436,18 @@ class SmartCardServiceTest {
     }
 
     @Test
-    void extendedProfileIsWrittenThenReadFromAppletAndPinSessionIsClosed() {
+    void extendedProfileUsesVerifiedSessionWithoutAnotherPinAndKeepsItOpen() {
         id = HexFormat.of().parseHex("1234567890ABCDEF");
         locked = true;
         created = true;
         lifecycle = 2;
         service.connect(new CardContext(), null);
+        service.verifyPin(new CardContext(), "567890");
         commands.clear();
         var result =
                 service.updateExtended(
                         new CardContext(),
                         Map.of(
-                                "pin",
-                                "567890",
                                 "phone",
                                 " 0912345678 ",
                                 "email",
@@ -426,9 +465,8 @@ class SmartCardServiceTest {
         assertEquals(
                 0, commands.stream().filter(c -> c.getINS() == 0x14 || c.getINS() == 0x10).count());
         assertEquals(2, commands.stream().filter(c -> c.getINS() == 0x15).count());
-        assertTrue(
-                commands.stream().map(CommandAPDU::getINS).toList().lastIndexOf(5)
-                        > commands.stream().map(CommandAPDU::getINS).toList().lastIndexOf(0x15));
+        assertTrue(commands.stream().noneMatch(cmd -> cmd.getINS() == 2 || cmd.getINS() == 5));
+        assertTrue(validated);
     }
 
     @Test
@@ -438,15 +476,7 @@ class SmartCardServiceTest {
                 () ->
                         service.updateExtended(
                                 new CardContext(),
-                                Map.of(
-                                        "pin",
-                                        "567890",
-                                        "phone",
-                                        "1".repeat(33),
-                                        "email",
-                                        "",
-                                        "quequan",
-                                        "")));
+                                Map.of("phone", "1".repeat(33), "email", "", "quequan", "")));
         assertTrue(commands.isEmpty());
         verifyNoInteractions(archive);
     }
@@ -459,6 +489,7 @@ class SmartCardServiceTest {
         lifecycle = 2;
         extended.put(5, "0912345678".getBytes(java.nio.charset.StandardCharsets.UTF_8));
         service.connect(new CardContext(), null);
+        service.verifyPin(new CardContext(), "567890");
         var profile = (Map<?, ?>) service.readProfile(new CardContext()).get("profile");
         assertEquals("0912345678", profile.get("phone"));
         verify(archive)
@@ -473,15 +504,7 @@ class SmartCardServiceTest {
                 List.of("maND", "hoten", "ngaysinh", "anh", "tempAddress", "emergencyContact")) {
             var payload =
                     new HashMap<String, Object>(
-                            Map.of(
-                                    "pin",
-                                    "567890",
-                                    "phone",
-                                    "0912345678",
-                                    "email",
-                                    "",
-                                    "quequan",
-                                    "Hue"));
+                            Map.of("phone", "0912345678", "email", "", "quequan", "Hue"));
             payload.put(field, "Changed");
             assertThrows(
                     CardException.class, () -> service.writeProfile(new CardContext(), payload));
@@ -504,15 +527,7 @@ class SmartCardServiceTest {
                 () ->
                         service.updateExtended(
                                 new CardContext(),
-                                Map.of(
-                                        "pin",
-                                        "567890",
-                                        "phone",
-                                        "0912345678",
-                                        "email",
-                                        "",
-                                        "quequan",
-                                        "Hue")));
+                                Map.of("phone", "0912345678", "email", "", "quequan", "Hue")));
         assertTrue(
                 commands.stream().noneMatch(c -> Set.of(2, 0x10, 0x14, 0x16).contains(c.getINS())));
     }
@@ -524,15 +539,7 @@ class SmartCardServiceTest {
                 () ->
                         service.updateExtended(
                                 new CardContext(),
-                                Map.of(
-                                        "pin",
-                                        "567890",
-                                        "phone",
-                                        "0912345678",
-                                        "email",
-                                        "",
-                                        "quequan",
-                                        "Hue")));
+                                Map.of("phone", "0912345678", "email", "", "quequan", "Hue")));
         assertTrue(commands.isEmpty());
         verifyNoInteractions(archive);
     }
@@ -541,24 +548,8 @@ class SmartCardServiceTest {
     void malformedEmailAndUtf8HometownCannotReachCard() {
         for (var body :
                 List.of(
-                        Map.of(
-                                "pin",
-                                "567890",
-                                "phone",
-                                "0912345678",
-                                "email",
-                                "invalid",
-                                "quequan",
-                                "Hue"),
-                        Map.of(
-                                "pin",
-                                "567890",
-                                "phone",
-                                "0912345678",
-                                "email",
-                                "",
-                                "quequan",
-                                "ế".repeat(22))))
+                        Map.of("phone", "0912345678", "email", "invalid", "quequan", "Hue"),
+                        Map.of("phone", "0912345678", "email", "", "quequan", "ế".repeat(22))))
             assertThrows(
                     CardException.class,
                     () ->
@@ -569,7 +560,7 @@ class SmartCardServiceTest {
     }
 
     @Test
-    void wrongPinCannotWriteAnyContactFieldOrUpdateSqlProfile() {
+    void unverifiedSessionCannotWriteContactsOrUpdateSqlProfile() {
         id = HexFormat.of().parseHex("1234567890ABCDEF");
         locked = true;
         created = true;
@@ -583,16 +574,8 @@ class SmartCardServiceTest {
                 () ->
                         service.updateExtended(
                                 new CardContext(),
-                                Map.of(
-                                        "pin",
-                                        "000000",
-                                        "phone",
-                                        "0912345678",
-                                        "email",
-                                        "",
-                                        "quequan",
-                                        "Hue")));
-        assertTrue(commands.stream().anyMatch(c -> c.getINS() == 2));
+                                Map.of("phone", "0912345678", "email", "", "quequan", "Hue")));
+        assertTrue(commands.stream().noneMatch(c -> c.getINS() == 2));
         assertTrue(commands.stream().noneMatch(c -> Set.of(0x10, 0x14, 0x16).contains(c.getINS())));
         verify(archive, never()).syncProfile(anyString(), anyMap(), anyLong());
         verify(archive, never()).extended(anyString(), anyMap());
@@ -618,7 +601,7 @@ class SmartCardServiceTest {
         rejectPin = true;
         for (int i = 0; i < 3; i++)
             assertThrows(CardException.class, () -> service.verifyPin(new CardContext(), "000000"));
-        verify(archive).observePinState("1234567890ABCDEF", 0, true);
+        verify(archive).observePinState("1234567890ABCDEF", 0, true, false);
         service.manageCard(new CardContext(), "1234567890ABCDEF", KEY, "lock", null);
         var unlocked =
                 service.manageCard(new CardContext(), "1234567890ABCDEF", KEY, "unlock", null);
@@ -628,7 +611,7 @@ class SmartCardServiceTest {
                         new CardContext(), "1234567890ABCDEF", KEY, "reset-pin", "123456");
         assertEquals(3, ((Map<?, ?>) reset.get("pin")).get("tries"));
         assertEquals(false, ((Map<?, ?>) reset.get("pin")).get("created"));
-        verify(archive, atLeastOnce()).observePinState("1234567890ABCDEF", 3, false);
+        verify(archive, atLeastOnce()).observePinState("1234567890ABCDEF", 3, false, true);
     }
 
     @Test
@@ -643,7 +626,7 @@ class SmartCardServiceTest {
         assertThrows(
                 CardException.class,
                 () -> service.createPin(new CardContext(), "567890", "000000"));
-        verify(archive).observePinState("1234567890ABCDEF", 3, false);
-        verify(archive, never()).observePinState(anyString(), eq(0), anyBoolean());
+        verify(archive).observePinState("1234567890ABCDEF", 3, false, true);
+        verify(archive, never()).observePinState(anyString(), eq(0), anyBoolean(), anyBoolean());
     }
 }

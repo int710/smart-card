@@ -19,6 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -73,16 +74,21 @@ class UserAccountFlowTest {
     }
 
     JsonNode adminPost(String url, Map<String, Object> body, int status) throws Exception {
+        return adminWrite("POST", url, body, status);
+    }
+
+    JsonNode adminWrite(String method, String url, Map<String, Object> body, int status)
+            throws Exception {
         var result =
                 mvc.perform(
-                                post(url)
+                                request(HttpMethod.valueOf(method), url)
                                         .session(admin)
                                         .header("X-CSRF-Token", "test-csrf")
                                         .contentType("application/json")
                                         .content(json.writeValueAsBytes(body)))
                         .andExpect(status().is(status))
                         .andReturn();
-        return json.readTree(result.getResponse().getContentAsString());
+        return json.readTree(result.getResponse().getContentAsByteArray());
     }
 
     final Map<String, JsonNode> generatedCredentials = new HashMap<>();
@@ -110,7 +116,7 @@ class UserAccountFlowTest {
         // Các ca nghiệp vụ dùng tài khoản đã hoàn tất đổi mật khẩu lần đầu.
         db.update(
                 "UPDATE user_accounts SET username=?,password_hash=?,password_change_required=FALSE"
-                    + " WHERE profile_code=?",
+                        + " WHERE profile_code=?",
                 username,
                 locker.shared.security.PasswordHasher.hash("Fixture-Password-2026"),
                 profile);
@@ -147,12 +153,484 @@ class UserAccountFlowTest {
     }
 
     @Test
+    void adminCanReadAndUpdateProfileWithoutChangingAccountOrIssuedCard() throws Exception {
+        String code = profile("CRUD original owner");
+        String username = generatedCredentials.get(code).path("username").asText();
+        String token = account(code, username);
+        when(card.provision(
+                        any(),
+                        anyString(),
+                        anyMap(),
+                        anyString(),
+                        anyString(),
+                        nullable(String.class)))
+                .thenReturn(8L);
+        String cardId =
+                adminPost("/api/admin/profiles/" + code + "/issue-card", Map.of(), 200)
+                        .path("card")
+                        .path("cardId")
+                        .asText();
+        var cardBefore = db.queryForMap("SELECT * FROM card_accounts WHERE card_id=?", cardId);
+        var accountBefore =
+                db.queryForMap("SELECT * FROM user_accounts WHERE profile_code=?", code);
+        clearInvocations(card);
+        mvc.perform(get("/api/admin/profiles/" + code).session(admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.profile.fullName").value("CRUD original owner"))
+                .andExpect(jsonPath("$.credentials").doesNotExist())
+                .andExpect(jsonPath("$.profile.passwordHash").doesNotExist())
+                .andExpect(header().string("Cache-Control", "no-store"));
+        var updated =
+                adminWrite(
+                        "PUT",
+                        "/api/admin/profiles/" + code,
+                        Map.of(
+                                "fullName",
+                                "  Nguyễn Văn Mới  ",
+                                "dateOfBirth",
+                                "1999-05-21",
+                                "hometown",
+                                "Huế",
+                                "phone",
+                                "0912345678",
+                                "email",
+                                "new@example.com"),
+                        200);
+        assertEquals("Nguyễn Văn Mới", updated.path("profile").path("fullName").asText());
+        assertEquals(username, updated.path("profile").path("username").asText());
+        assertFalse(updated.has("credentials"));
+        mvc.perform(get("/api/user/me").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.profile.dateOfBirth").value("1999-05-21"))
+                .andExpect(jsonPath("$.profile.hometown").value("Huế"))
+                .andExpect(jsonPath("$.profile.phone").value("0912345678"))
+                .andExpect(jsonPath("$.profile.email").value("new@example.com"));
+        mvc.perform(get("/api/admin/profiles").session(admin).param("query", "Nguyễn Văn Mới"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.profiles[0].code").value(code));
+        assertEquals(
+                accountBefore,
+                db.queryForMap("SELECT * FROM user_accounts WHERE profile_code=?", code));
+        assertEquals(
+                cardBefore, db.queryForMap("SELECT * FROM card_accounts WHERE card_id=?", cardId));
+        verifyNoInteractions(card);
+    }
+
+    @Test
+    void profileUpdateValidatesFieldsAndLeavesTheOriginalOnFailure() throws Exception {
+        String code = profile("CRUD validation owner");
+        var before = db.queryForMap("SELECT * FROM user_profiles WHERE profile_code=?", code);
+        for (Map<String, Object> body :
+                List.<Map<String, Object>>of(
+                        Map.of("fullName", " "),
+                        Map.of("fullName", "á".repeat(33)),
+                        Map.of("fullName", "Valid", "phone", "123"),
+                        Map.of("fullName", "Valid", "email", "invalid"),
+                        Map.of("fullName", "Valid", "dateOfBirth", "2000-02-30"),
+                        Map.of("fullName", "Valid", "dateOfBirth", "9999-01-01"),
+                        Map.of("fullName", "Valid", "username", "changed"),
+                        Map.of("fullName", "Valid", "passwordChangeRequired", false))) {
+            adminWrite("PUT", "/api/admin/profiles/" + code, body, 400);
+            assertEquals(
+                    before,
+                    db.queryForMap("SELECT * FROM user_profiles WHERE profile_code=?", code));
+        }
+    }
+
+    @Test
+    void deletingUnusedProfileHidesItDisablesAccountAndRevokesEverySession() throws Exception {
+        String code = profile("CRUD delete owner");
+        String username = generatedCredentials.get(code).path("username").asText();
+        String token = account(code, username);
+        String secondToken = account(code, username);
+        UUID accountId =
+                db.queryForObject(
+                        "SELECT id FROM user_accounts WHERE profile_code=?", UUID.class, code);
+        adminWrite("DELETE", "/api/admin/profiles/" + code, Map.of(), 200);
+        assertNotNull(
+                db.queryForObject(
+                        "SELECT deleted_at FROM user_profiles WHERE profile_code=?",
+                        java.sql.Timestamp.class,
+                        code));
+        assertEquals(
+                false,
+                db.queryForObject(
+                        "SELECT enabled FROM user_accounts WHERE id=?", Boolean.class, accountId));
+        assertEquals(
+                0,
+                db.queryForObject(
+                        "SELECT COUNT(*) FROM user_access_tokens WHERE account_id=?",
+                        Integer.class,
+                        accountId));
+        for (String sessionToken : List.of(token, secondToken)) {
+            mvc.perform(get("/api/user/me").header("Authorization", "Bearer " + sessionToken))
+                    .andExpect(status().isUnauthorized());
+        }
+        userPost(
+                "/api/user/auth/login",
+                "",
+                Map.of("username", username, "password", "Fixture-Password-2026"),
+                401);
+        mvc.perform(get("/api/admin/profiles/" + code).session(admin))
+                .andExpect(status().isNotFound());
+        adminWrite("PUT", "/api/admin/profiles/" + code, Map.of("fullName", "Missing"), 404);
+        adminWrite("DELETE", "/api/admin/profiles/" + code, Map.of(), 404);
+
+        String legacy = "U" + UUID.randomUUID().toString().replace("-", "").substring(0, 15);
+        db.update(
+                "INSERT INTO user_profiles(profile_code,full_name) VALUES (?,?)",
+                legacy,
+                "Unused legacy");
+        adminWrite("DELETE", "/api/admin/profiles/" + legacy, Map.of(), 200);
+    }
+
+    @Test
+    void deletionRequiresEveryCardRevokedAndPreservesCardAndPaymentHistory() throws Exception {
+        String code = profile("CRUD linked owner");
+        String token = account(code, generatedCredentials.get(code).path("username").asText());
+        UUID accountId =
+                db.queryForObject(
+                        "SELECT id FROM user_accounts WHERE profile_code=?", UUID.class, code);
+        when(card.provision(
+                        any(),
+                        anyString(),
+                        anyMap(),
+                        anyString(),
+                        anyString(),
+                        nullable(String.class)))
+                .thenReturn(8L);
+        String cardId =
+                adminPost("/api/admin/profiles/" + code + "/issue-card", Map.of(), 200)
+                        .path("card")
+                        .path("cardId")
+                        .asText();
+        for (String state : List.of("ISSUED_INACTIVE", "ACTIVE", "LOCKED", "PERSONALIZING")) {
+            db.update("UPDATE card_accounts SET lifecycle_status=? WHERE card_id=?", state, cardId);
+            var rejected = adminWrite("DELETE", "/api/admin/profiles/" + code, Map.of(), 409);
+            assertEquals(
+                    "Phải thu hồi tất cả thẻ của hồ sơ trước khi xóa.",
+                    rejected.path("error").asText());
+        }
+        db.update(
+                "UPDATE card_accounts SET lifecycle_status='ACTIVE',deleted_at=CURRENT_TIMESTAMP"
+                        + " WHERE card_id=?",
+                cardId);
+        adminWrite("DELETE", "/api/admin/profiles/" + code, Map.of(), 409);
+        mvc.perform(get("/api/user/me").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        assertNull(
+                db.queryForObject(
+                        "SELECT deleted_at FROM user_profiles WHERE profile_code=?",
+                        java.sql.Timestamp.class,
+                        code));
+
+        db.update("UPDATE card_accounts SET deleted_at=NULL WHERE card_id=?", cardId);
+        when(card.manageCard(any(), eq(cardId), anyString(), eq("revoke"), isNull()))
+                .thenReturn(Map.of("appletState", 4, "revision", 9L));
+        adminPost(
+                "/api/admin/virtual-cards/" + cardId + "/action", Map.of("action", "revoke"), 200);
+        String replacement =
+                adminPost("/api/admin/profiles/" + code + "/issue-card", Map.of(), 200)
+                        .path("card")
+                        .path("cardId")
+                        .asText();
+        adminWrite("DELETE", "/api/admin/profiles/" + code, Map.of(), 409);
+        when(card.manageCard(any(), eq(replacement), anyString(), eq("revoke"), isNull()))
+                .thenReturn(Map.of("appletState", 4, "revision", 9L));
+        adminPost(
+                "/api/admin/virtual-cards/" + replacement + "/action",
+                Map.of("action", "revoke"),
+                200);
+
+        String orderId = UUID.randomUUID().toString();
+        db.update(
+                "INSERT INTO payment_orders(id,account_id,card_id,request_key,amount)"
+                        + " SELECT ?,id,?,?,1000 FROM user_accounts WHERE profile_code=?",
+                orderId,
+                cardId,
+                UUID.randomUUID(),
+                code);
+        db.update(
+                "INSERT INTO rentals(locker_id,card_id,status,start_at,hourly_rate,paid)"
+                        + " VALUES (1,?,'COMPLETED',CURRENT_TIMESTAMP,1000,1000)",
+                cardId);
+        adminPost(
+                "/api/admin/virtual-cards/" + cardId + "/action", Map.of("action", "delete"), 200);
+        var cardsBefore =
+                db.queryForList(
+                        "SELECT * FROM card_accounts WHERE profile_code=? ORDER BY card_id", code);
+        clearInvocations(card);
+        adminWrite("DELETE", "/api/admin/profiles/" + code, Map.of(), 200);
+        assertEquals(
+                cardsBefore,
+                db.queryForList(
+                        "SELECT * FROM card_accounts WHERE profile_code=? ORDER BY card_id", code));
+        assertEquals(
+                1,
+                db.queryForObject(
+                        "SELECT COUNT(*) FROM payment_orders WHERE id=?", Integer.class, orderId));
+        assertEquals(
+                1,
+                db.queryForObject(
+                        "SELECT COUNT(*) FROM rentals WHERE card_id=?", Integer.class, cardId));
+        assertEquals(
+                false,
+                db.queryForObject(
+                        "SELECT enabled FROM user_accounts WHERE id=?", Boolean.class, accountId));
+        assertEquals(
+                0,
+                db.queryForObject(
+                        "SELECT COUNT(*) FROM user_access_tokens WHERE account_id=?",
+                        Integer.class,
+                        accountId));
+        mvc.perform(get("/api/user/me").header("Authorization", "Bearer " + token))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/admin/profiles").session(admin).param("query", code))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.profiles").isEmpty());
+        mvc.perform(get("/api/admin/profiles/" + code).session(admin))
+                .andExpect(status().isNotFound());
+        adminPost("/api/admin/profiles/" + code + "/account", Map.of(), 404);
+        adminPost("/api/admin/profiles/" + code + "/issue-card", Map.of(), 404);
+        adminPost(
+                "/api/admin/virtual-cards/" + replacement + "/action",
+                Map.of("action", "restore"),
+                404);
+        verifyNoInteractions(card);
+    }
+
+    @Test
+    void profileCrudRequiresAdminSessionAndCsrfForMutations() throws Exception {
+        String code = profile("CRUD authorization owner");
+        String url = "/api/admin/profiles/" + code;
+        mvc.perform(get(url)).andExpect(status().isUnauthorized());
+        for (HttpMethod method : List.of(HttpMethod.PUT, HttpMethod.DELETE)) {
+            mvc.perform(
+                            request(method, url)
+                                    .contentType("application/json")
+                                    .content("{\"fullName\":\"Unauthorized\"}"))
+                    .andExpect(status().isUnauthorized());
+            mvc.perform(
+                            request(method, url)
+                                    .session(admin)
+                                    .contentType("application/json")
+                                    .content("{\"fullName\":\"Unauthorized\"}"))
+                    .andExpect(status().isForbidden());
+        }
+        mvc.perform(get(url).session(admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.profile.fullName").value("CRUD authorization owner"));
+    }
+
+    @Test
+    void adminCanReissueAnUnhandedTemporaryPasswordAndForceItsChange() throws Exception {
+        String code = profile("Forgotten handoff owner");
+        var original = generatedCredentials.get(code);
+        String username = original.path("username").asText();
+        var response =
+                mvc.perform(
+                                post("/api/admin/profiles/" + code + "/reset-password")
+                                        .session(admin)
+                                        .header("X-CSRF-Token", "test-csrf")
+                                        .contentType("application/json")
+                                        .content("{}"))
+                        .andExpect(status().isOk())
+                        .andExpect(header().string("Cache-Control", "no-store"))
+                        .andReturn()
+                        .getResponse();
+        var reset = json.readTree(response.getContentAsByteArray());
+        String temporary = reset.path("credentials").path("temporaryPassword").asText();
+        assertEquals(username, reset.path("credentials").path("username").asText());
+        assertNotEquals(original.path("temporaryPassword").asText(), temporary);
+        assertTrue(temporary.length() >= 20);
+        assertTrue(reset.path("profile").path("passwordChangeRequired").asBoolean());
+        String hash =
+                db.queryForObject(
+                        "SELECT password_hash FROM user_accounts WHERE profile_code=?",
+                        String.class,
+                        code);
+        assertNotEquals(temporary, hash);
+        assertTrue(locker.shared.security.PasswordHasher.verify(temporary, hash));
+        userPost(
+                "/api/user/auth/login",
+                "",
+                Map.of(
+                        "username",
+                        username,
+                        "password",
+                        original.path("temporaryPassword").asText()),
+                401);
+        var login =
+                userPost(
+                        "/api/user/auth/login",
+                        "",
+                        Map.of("username", username, "password", temporary),
+                        200);
+        String token = login.path("accessToken").asText();
+        mvc.perform(get("/api/user/cards").header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden());
+        var changed =
+                userPost(
+                        "/api/user/auth/change-password",
+                        token,
+                        Map.of(
+                                "currentPassword",
+                                temporary,
+                                "newPassword",
+                                "Recovered-Password-2026"),
+                        200);
+        assertFalse(changed.path("profile").path("passwordChangeRequired").asBoolean());
+        mvc.perform(
+                        get("/api/user/cards")
+                                .header(
+                                        "Authorization",
+                                        "Bearer " + changed.path("accessToken").asText()))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/admin/profiles/" + code).session(admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.credentials").doesNotExist())
+                .andExpect(jsonPath("$.profile.temporaryPassword").doesNotExist());
+    }
+
+    @Test
+    void passwordResetRevokesAllSessionsClearsTemporaryLockAndPreservesIssuedCard()
+            throws Exception {
+        String code = profile("Reset existing account owner");
+        String username = generatedCredentials.get(code).path("username").asText();
+        String firstToken = account(code, username), secondToken = account(code, username);
+        when(card.provision(
+                        any(),
+                        anyString(),
+                        anyMap(),
+                        anyString(),
+                        anyString(),
+                        nullable(String.class)))
+                .thenReturn(8L);
+        String cardId =
+                adminPost("/api/admin/profiles/" + code + "/issue-card", Map.of(), 200)
+                        .path("card")
+                        .path("cardId")
+                        .asText();
+        var profileBefore =
+                db.queryForMap("SELECT * FROM user_profiles WHERE profile_code=?", code);
+        var cardBefore = db.queryForMap("SELECT * FROM card_accounts WHERE card_id=?", cardId);
+        UUID id =
+                db.queryForObject(
+                        "SELECT id FROM user_accounts WHERE profile_code=?", UUID.class, code);
+        db.update(
+                "UPDATE user_accounts SET failed_attempts=5,locked_until=CURRENT_TIMESTAMP +"
+                        + " INTERVAL '15 minutes' WHERE id=?",
+                id);
+        clearInvocations(card);
+        var reset = adminPost("/api/admin/profiles/" + code + "/reset-password", Map.of(), 200);
+        String temporary = reset.path("credentials").path("temporaryPassword").asText();
+        var accountAfter = db.queryForMap("SELECT * FROM user_accounts WHERE id=?", id);
+        assertEquals(username, accountAfter.get("username"));
+        assertEquals(true, accountAfter.get("enabled"));
+        assertEquals(true, accountAfter.get("password_change_required"));
+        assertEquals(0, accountAfter.get("failed_attempts"));
+        assertNull(accountAfter.get("locked_until"));
+        assertEquals(
+                0,
+                db.queryForObject(
+                        "SELECT COUNT(*) FROM user_access_tokens WHERE account_id=?",
+                        Integer.class,
+                        id));
+        for (String token : List.of(firstToken, secondToken))
+            mvc.perform(get("/api/user/me").header("Authorization", "Bearer " + token))
+                    .andExpect(status().isUnauthorized());
+        userPost(
+                "/api/user/auth/login",
+                "",
+                Map.of("username", username, "password", "Fixture-Password-2026"),
+                401);
+        String temporaryToken =
+                userPost(
+                                "/api/user/auth/login",
+                                "",
+                                Map.of("username", username, "password", temporary),
+                                200)
+                        .path("accessToken")
+                        .asText();
+        var secondReset =
+                adminPost("/api/admin/profiles/" + code + "/reset-password", Map.of(), 200);
+        String nextTemporary = secondReset.path("credentials").path("temporaryPassword").asText();
+        assertNotEquals(temporary, nextTemporary);
+        mvc.perform(get("/api/user/me").header("Authorization", "Bearer " + temporaryToken))
+                .andExpect(status().isUnauthorized());
+        userPost(
+                "/api/user/auth/login",
+                "",
+                Map.of("username", username, "password", temporary),
+                401);
+        userPost(
+                "/api/user/auth/login",
+                "",
+                Map.of("username", username, "password", nextTemporary),
+                200);
+        assertEquals(
+                profileBefore,
+                db.queryForMap("SELECT * FROM user_profiles WHERE profile_code=?", code));
+        assertEquals(
+                cardBefore, db.queryForMap("SELECT * FROM card_accounts WHERE card_id=?", cardId));
+        verifyNoInteractions(card);
+    }
+
+    @Test
+    void passwordResetRequiresAdminCsrfAndRejectsClientChosenPasswords() throws Exception {
+        String code = profile("Reset authorization owner");
+        String url = "/api/admin/profiles/" + code + "/reset-password";
+        var before = db.queryForMap("SELECT * FROM user_accounts WHERE profile_code=?", code);
+        mvc.perform(post(url).contentType("application/json").content("{}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post(url).session(admin).contentType("application/json").content("{}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(
+                        post(url)
+                                .session(admin)
+                                .header("X-CSRF-Token", "wrong")
+                                .contentType("application/json")
+                                .content("{}"))
+                .andExpect(status().isForbidden());
+        adminPost(url, Map.of("password", "Chosen-Password-2026"), 400);
+        assertEquals(
+                before, db.queryForMap("SELECT * FROM user_accounts WHERE profile_code=?", code));
+    }
+
+    @Test
+    void passwordResetCannotCreateAccountsOrReactivateDisabledOrDeletedProfiles() throws Exception {
+        adminPost("/api/admin/profiles/UMISSING/reset-password", Map.of(), 404);
+        String legacy = "U" + UUID.randomUUID().toString().replace("-", "").substring(0, 15);
+        db.update(
+                "INSERT INTO user_profiles(profile_code,full_name) VALUES (?,?)",
+                legacy,
+                "No account to reset");
+        adminPost("/api/admin/profiles/" + legacy + "/reset-password", Map.of(), 409);
+        assertEquals(
+                0,
+                db.queryForObject(
+                        "SELECT COUNT(*) FROM user_accounts WHERE profile_code=?",
+                        Integer.class,
+                        legacy));
+        String code = profile("Disabled reset owner");
+        db.update("UPDATE user_accounts SET enabled=FALSE WHERE profile_code=?", code);
+        var before = db.queryForMap("SELECT * FROM user_accounts WHERE profile_code=?", code);
+        adminPost("/api/admin/profiles/" + code + "/reset-password", Map.of(), 409);
+        assertEquals(
+                before, db.queryForMap("SELECT * FROM user_accounts WHERE profile_code=?", code));
+        adminWrite("DELETE", "/api/admin/profiles/" + code, Map.of(), 200);
+        adminPost("/api/admin/profiles/" + code + "/reset-password", Map.of(), 404);
+        assertEquals(
+                before, db.queryForMap("SELECT * FROM user_accounts WHERE profile_code=?", code));
+    }
+
+    @Test
     void generatedAccountRequiresPasswordChangeAndRevokesAllTemporarySessions() throws Exception {
         String code = profile("Auto account owner");
         JsonNode credentials = generatedCredentials.get(code);
         String username = credentials.path("username").asText();
         String temporary = credentials.path("temporaryPassword").asText();
-        assertEquals(code.toLowerCase(Locale.ROOT), username);
+        assertEquals("autoaccountowner", username);
         assertTrue(temporary.length() >= 20);
         String otherCode = profile("Another auto account");
         assertNotEquals(
@@ -249,6 +727,48 @@ class UserAccountFlowTest {
     }
 
     @Test
+    void generatedUsernamesUseNormalizedProfileNamesAndNumberCollisions() throws Exception {
+        String first = profile("  Nguyễn   Đặng Ánh  ");
+        String second = profile("NGUYEN DANG ANH");
+        String third = profile("Nguye\u0302\u0303n Đa\u0323\u0306ng A\u0301nh");
+        assertEquals("nguyendanganh", generatedCredentials.get(first).path("username").asText());
+        assertEquals("nguyendanganh2", generatedCredentials.get(second).path("username").asText());
+        assertEquals("nguyendanganh3", generatedCredentials.get(third).path("username").asText());
+        for (String code : List.of(first, second, third)) {
+            var credentials = generatedCredentials.get(code);
+            var login =
+                    userPost(
+                            "/api/user/auth/login",
+                            "",
+                            Map.of(
+                                    "username",
+                                            credentials
+                                                    .path("username")
+                                                    .asText()
+                                                    .toUpperCase(Locale.ROOT),
+                                    "password", credentials.path("temporaryPassword").asText()),
+                            200);
+            assertEquals(code, login.path("profile").path("code").asText());
+        }
+    }
+
+    @Test
+    void generatedUsernameSuffixFitsTheDatabaseLimit() throws Exception {
+        String name = "a".repeat(64);
+        String first = profile(name);
+        String second = profile(name);
+        assertEquals(name, generatedCredentials.get(first).path("username").asText());
+        assertEquals(
+                "a".repeat(63) + "2", generatedCredentials.get(second).path("username").asText());
+    }
+
+    @Test
+    void profileWithoutLatinLettersStillGetsANonemptyUsername() throws Exception {
+        String code = profile("王明");
+        assertTrue(generatedCredentials.get(code).path("username").asText().matches("user[0-9]*"));
+    }
+
+    @Test
     void legacyProfileWithoutAccountCanGenerateCredentialsWithoutManualEntry() throws Exception {
         String code = "U" + UUID.randomUUID().toString().replace("-", "").substring(0, 15);
         db.update(
@@ -256,6 +776,7 @@ class UserAccountFlowTest {
                 code,
                 "Legacy profile");
         var result = adminPost("/api/admin/profiles/" + code + "/account", Map.of(), 200);
+        assertEquals("legacyprofile", result.path("credentials").path("username").asText());
         assertTrue(result.path("profile").path("passwordChangeRequired").asBoolean());
         assertFalse(result.path("credentials").path("temporaryPassword").asText().isBlank());
     }
@@ -286,7 +807,7 @@ class UserAccountFlowTest {
                                     "PERSONALIZING",
                                     db.queryForObject(
                                             "SELECT lifecycle_status FROM card_accounts WHERE"
-                                                + " card_id=?",
+                                                    + " card_id=?",
                                             String.class,
                                             id));
                             return 7L;
@@ -672,9 +1193,7 @@ class UserAccountFlowTest {
                                 "email",
                                 "owner@example.com",
                                 "quequan",
-                                "Hue",
-                                "pin",
-                                "567890"));
+                                "Hue"));
         for (String route :
                 new String[] {
                     "/api/user/cards/" + id + "/extended", "/api/virtual-cards/" + id + "/extended"
@@ -708,7 +1227,7 @@ class UserAccountFlowTest {
                                 .contentType("application/json")
                                 .content(body))
                 .andExpect(status().isForbidden());
-        when(card.syncArchive(any(), eq("567890")))
+        when(card.syncArchive(any()))
                 .thenAnswer(
                         invocation -> {
                             archive.syncBalance(id, 15000, 9L);
@@ -718,14 +1237,14 @@ class UserAccountFlowTest {
                         post("/api/user/cards/" + id + "/sync")
                                 .header("Authorization", "Bearer " + token)
                                 .contentType("application/json")
-                                .content("{\"pin\":\"567890\"}"))
+                                .content("{}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.card.balance").value(15000));
         mvc.perform(
                         post("/api/user/cards/" + id + "/sync")
                                 .header("Authorization", "Bearer " + otherToken)
                                 .contentType("application/json")
-                                .content("{\"pin\":\"567890\"}"))
+                                .content("{}"))
                 .andExpect(status().isForbidden());
         mvc.perform(
                         get("/api/user/cards/" + id + "/operations")
@@ -733,7 +1252,7 @@ class UserAccountFlowTest {
                                 .param("page", "-1"))
                 .andExpect(status().isBadRequest());
         verify(card, times(2)).updateExtended(any(), anyMap());
-        verify(card, times(1)).syncArchive(any(), any());
+        verify(card, times(1)).syncArchive(any());
     }
 
     @Test
@@ -915,7 +1434,7 @@ class UserAccountFlowTest {
                         .asText();
         db.update(
                 "INSERT INTO rentals(locker_id,card_id,status,start_at,hourly_rate,paid) VALUES"
-                    + " (1,?,'ACTIVE',CURRENT_TIMESTAMP,1000,0)",
+                        + " (1,?,'ACTIVE',CURRENT_TIMESTAMP,1000,0)",
                 id);
         adminPost(
                 "/api/admin/virtual-cards/" + id + "/action",

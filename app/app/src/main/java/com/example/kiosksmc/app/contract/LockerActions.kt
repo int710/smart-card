@@ -24,4 +24,8 @@ interface LockerActions {
     fun createTopup(amount: Long, requestKey: String) {}
 
     fun refreshTopup(id: String) {}
+
+    fun showCheckout(id: String) {}
+
+    fun dismissCheckout() {}
 }

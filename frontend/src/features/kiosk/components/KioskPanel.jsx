@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
 import LockerGrid from "./LockerGrid";
 import { duration, pad2, vnd } from "../../../core/formatters";
+import { canUseCard, needsInitialPinChange } from "../../card/lib/cardAccess";
 
 export default function KioskPanel({ locker, selectedLocker, onSelectLocker }) {
   const [operationChoice, setOperationChoice] = useState(null);
   const { kiosk, card, lockerMotion } = locker;
+  const cardReady = canUseCard(card);
+  const initialPinChange = needsInitialPinChange(card);
   const cardId = card.card?.id;
   const ownedLockers =
     kiosk?.lockers?.filter((item) => item.rental?.cardId === cardId) ?? [];
@@ -25,7 +28,7 @@ export default function KioskPanel({ locker, selectedLocker, onSelectLocker }) {
         ? ownedLockers.length > 0
         : false;
   const defaultMode = ownedLockers.length > 0 ? "retrieve" : "rent";
-  const operationMode = !card.connected
+  const operationMode = !cardReady
     ? null
     : chosenModeIsAvailable
       ? chosenMode
@@ -47,14 +50,9 @@ export default function KioskPanel({ locker, selectedLocker, onSelectLocker }) {
     eligibleLockers[0];
   const availableCount =
     kiosk?.lockers?.filter((item) => !item.rental).length ?? 0;
-  const canTransact =
-    card.connected &&
-    card.pin.created &&
-    card.pin.tries > 0 &&
-    Boolean(selected) &&
-    !card.swiping;
+  const canTransact = cardReady && Boolean(selected) && !card.swiping;
   const showOperationSwitch =
-    card.connected &&
+    cardReady &&
     ownedLockers.length > 0 &&
     card.pin.created &&
     card.pin.tries > 0 &&
@@ -73,12 +71,16 @@ export default function KioskPanel({ locker, selectedLocker, onSelectLocker }) {
     screenMessage = locker.modalDone.retrieve
       ? `Tủ ${pad2(locker.modalDone.result.lockerId)} đã mở. Hãy lấy đồ và đóng tủ.`
       : `Tủ ${pad2(locker.modalDone.result.lockerId)} đã mở. Hãy đặt đồ vào và đóng tủ.`;
-  } else if (card.connected && !card.pin.created) {
-    screenTitle = "Tạo PIN để giao dịch";
-    screenMessage = "Mở Bảo mật thẻ và chọn Kích hoạt thẻ trước khi giao dịch.";
+  } else if (initialPinChange) {
+    screenTitle = "Bắt buộc đổi PIN lần đầu";
+    screenMessage =
+      "Đổi PIN mặc định rồi xác minh bằng PIN mới trước khi giao dịch.";
   } else if (card.connected && card.pin.tries === 0) {
     screenTitle = "PIN đã bị khóa";
     screenMessage = "Liên hệ quản trị viên để đặt lại PIN trên thẻ.";
+  } else if (card.connected && !cardReady) {
+    screenTitle = "Xác minh PIN để sử dụng";
+    screenMessage = "Xác minh thẻ trước khi chọn chức năng thuê hoặc trả tủ.";
   } else if (mode === "retrieve") {
     screenTitle = `Xin chào${card.profile?.hoten ? `, ${card.profile.hoten}` : ""}`;
     screenMessage = "Chọn tủ của bạn trên sơ đồ để lấy đồ.";
@@ -101,9 +103,10 @@ export default function KioskPanel({ locker, selectedLocker, onSelectLocker }) {
   let screenEyebrow = "SẴN SÀNG PHỤC VỤ";
   if (!kiosk) screenEyebrow = "ĐANG TẢI";
   else if (sessionFinished) screenEyebrow = "GIAO DỊCH HOÀN TẤT";
-  else if (card.connected && !card.pin.created) screenEyebrow = "CẦN TẠO PIN";
+  else if (initialPinChange) screenEyebrow = "CẦN ĐỔI PIN LẦN ĐẦU";
   else if (card.connected && card.pin.tries === 0)
     screenEyebrow = "THẺ ĐANG BỊ KHÓA";
+  else if (card.connected && !cardReady) screenEyebrow = "CẦN XÁC MINH PIN";
   else if (mode === "retrieve") screenEyebrow = "CÓ ĐỒ ĐANG GỬI";
   else if (mode === "rent" && ownedLockers.length > 0)
     screenEyebrow = `GỬI THÊM · ${ownedLockers.length}/${maxOpenRentals}`;
@@ -133,10 +136,10 @@ export default function KioskPanel({ locker, selectedLocker, onSelectLocker }) {
 
   let actionLabel = "Quẹt thẻ để tiếp tục";
   if (sessionFinished) actionLabel = "Kết thúc phiên";
-  else if (card.connected && !card.pin.created)
-    actionLabel = "Cần tạo PIN trước";
+  else if (initialPinChange) actionLabel = "Cần đổi PIN lần đầu";
   else if (card.connected && card.pin.tries === 0)
     actionLabel = "PIN đã bị khóa";
+  else if (card.connected && !cardReady) actionLabel = "Cần xác minh PIN trước";
   else if (mode === "retrieve")
     actionLabel = `Lấy đồ · thu thêm ${vnd(rental?.due ?? 0)}`;
   else if (mode === "rent" && selected)

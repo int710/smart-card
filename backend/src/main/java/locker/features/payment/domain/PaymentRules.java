@@ -19,17 +19,4 @@ public final class PaymentRules {
             throw new IllegalArgumentException("Số tiền phải từ 1.000 đến 5.000.000đ.");
         return value;
     }
-
-    public static boolean safePaymentUrl(String value) {
-        try {
-            var uri = java.net.URI.create(value);
-            String host = uri.getHost();
-            return "https".equals(uri.getScheme())
-                    && uri.getUserInfo() == null
-                    && host != null
-                    && (host.equals("zalopay.vn") || host.endsWith(".zalopay.vn"));
-        } catch (IllegalArgumentException e) {
-            return false;
-        }
-    }
 }

@@ -35,8 +35,10 @@ public class ApiResponseService {
             synchronized (card) {
                 if (needCard) card.ensureCard(ctx);
                 body.putAll(fn.apply(ctx));
+                if (needCard) body.putAll(card.connectionSnapshot());
             }
             body.put("apdu", ctx.log);
+            body.put("timing", ctx.timings());
             return ResponseEntity.ok(body);
         } catch (CardException e) {
             return fail(body, ctx, e.status, e.getMessage(), e.sw, e.tries);
@@ -68,6 +70,7 @@ public class ApiResponseService {
         body.put("sw", sw);
         body.put("tries", tries);
         body.put("apdu", ctx.log);
+        body.put("timing", ctx.timings());
         return ResponseEntity.status(status).body(body);
     }
 }

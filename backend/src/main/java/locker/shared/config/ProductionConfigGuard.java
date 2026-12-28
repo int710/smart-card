@@ -24,7 +24,7 @@ public final class ProductionConfigGuard implements InitializingBean {
         var profiles = Set.copyOf(Arrays.asList(environment.getActiveProfiles()));
         if (!profiles.contains("prod")) return;
         require(
-                !profiles.contains("dev") && !profiles.contains("zalopay-sandbox"),
+                !profiles.contains("dev") && !profiles.contains("sepay-sandbox"),
                 "Không trộn prod với dev hoặc sandbox.");
         require(
                 PasswordHasher.isValidHash(value("locker.admin.password-hash", "")),
@@ -37,23 +37,10 @@ public final class ProductionConfigGuard implements InitializingBean {
                 registryKey.getBytes(StandardCharsets.UTF_8).length >= 32
                         && !registryKey.equals("ATBM-SMART-LOCKER-ADMIN-KEY-2026"),
                 "Prod cần khóa ký sổ đăng ký riêng, ít nhất 32 byte.");
-        if (!value("locker.zalopay.app-id", "").isBlank()) {
-            require(
-                    !value("locker.zalopay.app-id", "").equals("2554"),
-                    "Prod không dùng merchant demo.");
-            require(
-                    value("locker.zalopay.base-url", "").equals("https://openapi.zalopay.vn/v2"),
-                    "Prod cần endpoint thanh toán chính thức.");
-            for (String field : new String[] {"key1", "key2", "callback-url", "return-url"}) {
-                require(
-                        !value("locker.zalopay." + field, "").isBlank(),
-                        "Thiếu cấu hình thanh toán prod: " + field);
-            }
-            require(
-                    value("locker.zalopay.callback-url", "").startsWith("https://")
-                            && value("locker.zalopay.return-url", "").startsWith("https://"),
-                    "URL thanh toán prod cần HTTPS.");
-        }
+        require(
+                value("locker.sepay.merchant-id", "").isBlank()
+                        && value("locker.sepay.secret-key", "").isBlank(),
+                "SePay hiện chỉ hỗ trợ Sandbox; không bật thanh toán Sandbox trong prod.");
     }
 
     private String value(String key, String fallback) {

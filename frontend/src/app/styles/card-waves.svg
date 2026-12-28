@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 227" preserveAspectRatio="none">
+  <path fill="#8deaff" fill-opacity=".10" d="M72 245C155 79 274 215 380 -42V18C274 275 155 139 72 305Z"/>
+  <g fill="none" stroke="#8deaff" stroke-opacity=".28" stroke-width=".8">
+    <path id="wave" d="M72 245C155 79 274 215 380 -42"/>
+    <use href="#wave" y="6"/>
+    <use href="#wave" y="12"/>
+    <use href="#wave" y="18"/>
+    <use href="#wave" y="24"/>
+    <use href="#wave" y="30"/>
+    <use href="#wave" y="36"/>
+    <use href="#wave" y="42"/>
+    <use href="#wave" y="48"/>
+    <use href="#wave" y="54"/>
+    <use href="#wave" y="60"/>
+  </g>
+</svg>
