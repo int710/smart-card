@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'">
+<title>Đọc APDU · Smart Locker</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f6f9;color:#182943;font:15px/1.55 "Segoe UI",sans-serif}
+main{width:min(1020px,93%);margin:32px auto}
+header,.row,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.row{justify-content:space-between}
+header{border-bottom:1px solid #dae2eb;padding-bottom:16px;font-weight:650}
+.logo{display:inline-grid;place-items:center;background:#163454;color:white;width:36px;height:36px;border-radius:10px;margin-right:10px}
+small{color:#53657b;font-size:13px}
+h1{font-size:clamp(27px,4vw,36px);letter-spacing:-1px;margin:22px 0 0}
+p{margin:4px 0 16px;color:#52657b}
+section,article{border:1px solid #dbe3ec;border-radius:16px;padding:20px;background:white;box-shadow:0 3px 8px #13284605}
+button,select{font:inherit;font-size:14px;font-weight:600;border:1px solid #cfdbe6;background:#fff;color:#254466;border-radius:8px;padding:7px 12px;cursor:pointer}
+button:hover,select:hover{background:#edf6fc}
+button:focus-visible,textarea:focus,select:focus{outline:3px solid #4a9ae080}
+textarea,code{font:15px/1.7 Consolas,monospace;overflow-wrap:anywhere;white-space:pre-wrap}
+textarea{width:100%;resize:vertical;background:#10243e;color:#d3f8ec;padding:16px;border:none;border-radius:10px;margin:14px 0 8px;letter-spacing:.5px}
+textarea::placeholder{color:#a7bdd5}
+nav{margin-top:16px;gap:7px}
+nav button{font-size:13px;padding:5px 10px}
+h2{font-size:18px;margin:22px 0 10px}
+article{margin:10px 0;border-left:4px solid #3379bd}
+article.reply{border-left-color:#008771}
+article.error{border-left-color:#c36a20}
+strong{font-size:16px}
+b{display:inline-block;font-size:13px;background:#edf4ff;color:#285e9e;padding:4px 9px;border-radius:6px;margin-right:10px}
+.reply b,.offline{color:#066751;background:#dcf6ec;border-radius:7px;padding:5px 10px;font-size:13px}
+.error b{background:#fff0dd;color:#963e0c}
+dl{margin:12px 0 0;display:grid;grid-template-columns:135px minmax(0,1fr);gap:7px 12px}
+dt{color:#5a6e85}dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+dd.value{font-weight:650;color:#066751;font-size:17px}
+#empty{border:1px dashed #bfcfdf;padding:24px;text-align:center;border-radius:14px}
+@media(max-width:580px){main{margin:14px auto}article,section{padding:13px}dl{grid-template-columns:1fr;gap:2px}dt{margin-top:7px;font-size:13px}textarea{font-size:14px}}
+</style>
+<main>
+<header><span><span class="logo">&lt;/&gt;</span>Smart Locker</span><span class="offline">● Chạy ngoại tuyến</span></header>
+<h1>Đọc lệnh và phản hồi APDU</h1>
+<p>Dán một lệnh, một phản hồi hoặc cả hai trên hai dòng liên tiếp. Kết quả tự cập nhật khi bạn nhập.</p>
+<section>
+<div class="row"><label for="input"><strong>Dữ liệu đầu vào</strong></label>
+<select id="mode" aria-label="Định dạng đầu vào"><option value="auto">Tự nhận diện</option><option value="cmd">Lệnh gửi · C-APDU</option><option value="res">Phản hồi · R-APDU</option><option value="raw">HEX thuần → UTF-8</option></select></div>
+<textarea rows="4" id="input" placeholder="80 22 00 00 04&#10;00 01 86 A0 90 00" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="100000"></textarea>
+<div class="row"><small>Mỗi dòng một bản tin. Chấp nhận HEX liền, cách nhau bằng dấu cách hoặc dạng 0x…</small><button id="clear">Xóa hết</button></div>
+<nav aria-label="Ví dụ"><small>Thử ví dụ</small><button>Họ tên</button><button>Số dư</button><button>PIN sai</button><button>Trạng thái thẻ</button><button>Chọn applet</button><button>HEX thuần</button></nav>
+</section>
+<h2 id="count" aria-live="polite">Kết quả</h2>
+<p id="empty">Dán HEX ở trên hoặc chọn một ví dụ để bắt đầu.</p>
+<div id="output"></div>
+<p><small>Trang xử lý tại máy, không gửi lệnh xuống thẻ và không lưu lịch sử. Tránh dán PIN hoặc khóa thật. Chuyển HEX sang chữ không giải mã được dữ liệu AES. Nếu nhận diện nhầm, chọn định dạng thủ công.</small></p>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const input = $('input'), mode = $('mode'), output = $('output');
+const commands = {
+  '01':'Đổi PIN lần đầu','02':'Xác minh PIN','03':'Đổi PIN','04':'Đọc trạng thái PIN',
+  '05':'Đăng xuất','06':'Đọc mã thẻ','07':'Đọc phiên bản dữ liệu','08':'Chuẩn bị cấp thẻ',
+  '09':'Đọc trạng thái thẻ','0A':'Xác thực quản trị','0B':'Thao tác quản trị',
+  '0C':'Đọc khóa công khai RSA','0D':'Đọc phiên bản giao thức','0E':'Chứng minh thẻ bằng RSA',
+  '0F':'Chẩn đoán khởi tạo','10':'Ghi hồ sơ','11':'Đọc hồ sơ','12':'Ghi ảnh',
+  '13':'Đọc ảnh','14':'Ghi liên hệ','15':'Đọc liên hệ','16':'Cập nhật liên hệ',
+  '20':'Nạp tiền','21':'Thanh toán','22':'Đọc số dư'
+};
+const fields = ['','Mã hồ sơ','Họ tên','Ngày sinh','Quê quán','Điện thoại','Email'];
+const statuses = {
+  '9000':'Thành công','6400':'Lỗi thực thi','6581':'Lỗi bộ nhớ','6700':'Độ dài không hợp lệ',
+  '6901':'Số dư không đủ','6982':'Chưa đủ quyền xác thực','6983':'PIN bị khóa',
+  '6984':'Dữ liệu mật mã hoặc chữ ký không hợp lệ','6985':'Chưa đủ điều kiện thực hiện lệnh',
+  '6A80':'Dữ liệu không hợp lệ','6A81':'Chức năng không được hỗ trợ','6A82':'Không tìm thấy tệp hoặc applet',
+  '6A86':'Tham số P1/P2 không hợp lệ','6A88':'Không tìm thấy dữ liệu tham chiếu',
+  '6B00':'Sai tham số P1/P2','6D00':'Không hỗ trợ INS','6E00':'Không hỗ trợ CLA','6F00':'Lỗi không xác định'
+};
+const hex = a => a.map(n=>n.toString(16).padStart(2,'0')).join(' ').toUpperCase();
+const number = a => a.reduce((v,n)=>v*256+n,0);
+const money = a => number(a).toLocaleString('vi-VN')+' ₫';
+function status(sw){
+  if(/^63C/.test(sw)) return 'Sai PIN · còn '+parseInt(sw[3],16)+' lần thử';
+  const len = parseInt(sw.slice(2),16)||256;
+  if(sw.startsWith('61')) return 'Còn dữ liệu để đọc · '+len+' byte';
+  if(sw.startsWith('6C')) return 'Sai Le · thẻ yêu cầu '+len+' byte';
+  return statuses[sw] || 'Chưa có mô tả cho mã này';
+}
+function readableText(a){
+  try {
+    const str=new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(a));
+    return /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]/.test(str)?'':str;
+  } catch { return ''; }
+}
+function parseLine(line,prev){
+  const prefix = line.match(/^(C-?APDU|R-?APDU|TX|RX|CMD|RES[P]?|SEND|RECV|SW|>>?|<<|→|←)\s*[:=]?\s*/i);
+  if(prefix) line=line.slice(prefix[0].length);
+  const masked = /\[DỮ LIỆU (BẢO MẬT|CÁ NHÂN)\]/i;
+  const hidden = masked.test(line);
+  const s = line.replace(masked,'').replace(/0x/gi,'').replace(/[\s,:;-]/g,'');
+  if(!/^[0-9a-f]+$/i.test(s)) throw Error('Chỉ nhập byte HEX (0–9, A–F).');
+  if(s.length%2) throw Error('Thiếu một ký tự HEX. Mỗi byte cần hai ký tự.');
+  const a = s.match(/../g).map(v=>parseInt(v,16));
+  let kind=mode.value;
+  if(kind==='auto'){
+    const sw=hex(a.slice(-2)).replace(' ','');
+    const possibleSW=a.length>=2 && [6,9].includes(a.at(-2)>>4);
+    if(prefix) kind=/^(R|SW|<|←)/i.test(prefix[1])?'res':'cmd';
+    else if(prev && possibleSW) kind='res';
+    else if(a.length>=4 && (a[0]===128 || (a[0]===0 && [164,192].includes(a[1])))) kind='cmd';
+    else if(possibleSW && (statuses[sw] || /^63C/.test(sw) || !readableText(a))) kind='res';
+    else kind='raw';
+  }
+  return {kind,a,hidden};
+}
+// Short and extended ISO 7816 command cases. Le = 0 encodes the maximum.
+function command(a,hidden){
+  if(a.length<4) throw Error('Lệnh thiếu phần đầu CLA INS P1 P2.');
+  const [cla,ins,p1,p2]=a.map(n=>hex([n]));
+  const op=cla==='80'?ins:'';
+  let title=commands[op] || (cla==='00' && ins==='A4'?'SELECT · Chọn ứng dụng':
+    cla==='00' && ins==='C0'?'GET RESPONSE · Đọc tiếp':'Lệnh chưa có trong bảng Smart Locker');
+  if(['10','11','14','15'].includes(op) && fields[a[2]]) title+=' · '+fields[a[2]];
+  if(op==='0C') title+=a[2]===0?' · Modulus':' · Exponent';
+  if(['12','13'].includes(op)) title+=' · Vị trí '+number(a.slice(2,4));
+  const rows=[['Đầu lệnh','CLA '+cla+'    INS '+ins+'    P1 '+p1+'    P2 '+p2,'hex']];
+  const sensitive=['01','02','03','08','0A','0B'].includes(op);
+  let data=[],le;
+  if(hidden) rows.push(['Dữ liệu','Đã được che trong nhật ký']);
+  else if(a.length===5) le=a[4]||256;
+  else if(a.length>5){
+    const ext=a[4]===0, start=ext?7:5;
+    if(ext && a.length<7) throw Error('Thiếu byte độ dài mở rộng.');
+    if(ext && a.length===7) le=number(a.slice(5))||65536;
+    else {
+      const lc=number(a.slice(ext?5:4,start)), end=start+lc;
+      if(!lc || ![0,ext?2:1].includes(a.length-end)) throw Error('Lc = '+lc+' byte, nhưng có '+(a.length-start)+' byte sau Lc. Kiểm tra dữ liệu và Le.');
+      data=a.slice(start,end);
+      rows.push(['Lc · Gửi đi',lc+' byte']);
+      if(a.length>end) le=number(a.slice(end))||(ext?65536:256);
+    }
+  }
+  if(le) rows.push(['Le · Chờ nhận',le+' byte tối đa']);
+  if(data.length){
+    if(sensitive) rows.push(['Dữ liệu','Đã ẩn nội dung nhạy cảm']);
+    else {
+      if(['20','21'].includes(op) && data.length===4) rows.push(['Số tiền',money(data),'value']);
+      payload(rows,data,ins==='A4'?'AID':'HEX dữ liệu');
+    }
+  }
+  return {title,rows,op};
+}
+function payload(rows,a,label='HEX dữ liệu'){
+  if(!a.length) return;
+  rows.push([label,hex(a),'hex']);
+  const str=readableText(a);
+  if(str)
+    rows.push(['Chữ UTF-8',str,'value']);
+  else rows.push(['Chữ UTF-8','Dữ liệu nhị phân hoặc không phải văn bản UTF-8']);
+  if(a.length<=4) rows.push(['Số không dấu',String(number(a))+' (big-endian)']);
+}
+function interpret(rows,d,op){
+  const yes=n=>n===1?'Có':n===0?'Không':'?';
+  const sizes={'04':5,'06':20,'07':4,'09':2,'0D':2,'0F':8,'22':4};
+  if(sizes[op] && sizes[op]!==d.length){
+    rows.push(['Chú ý','Applet v5 dự kiến trả '+sizes[op]+' byte dữ liệu.']);
+    return;
+  }
+  switch(op){
+    case '04':
+      rows.push(['Lượt PIN còn lại',d[0]],['Đã tạo PIN',yes(d[1])],['Đã xác minh',yes(d[2])],
+        ['Quyền giao dịch',yes(d[3])],['Cần đổi PIN',yes(d[4])]); break;
+    case '07': rows.push(['Bản dữ liệu',number(d)]); break;
+    case '09':
+      rows.push(['Vòng đời',['Thẻ trắng','Cần đổi PIN lần đầu','Đang hoạt động','Đã khóa','Đã thu hồi'][d[0]]||'Không xác định','value'],
+        ['Khóa hồ sơ gốc',yes(d[1])]); break;
+    case '0D': rows.push(['Giao thức',d[0]+'.'+d[1]]); break;
+    case '0F': rows.push(['Khởi tạo',d[0]===1?'Thành công':'Lỗi'],['Giai đoạn',d[1]],['Mã lỗi',hex(d.slice(2,4))],
+      ['RAM ban đầu',number(d.slice(4,6))+' byte'],['RAM còn lại',number(d.slice(6))+' byte']); break;
+    case '22': rows.push(['Số dư',money(d),'value']); break;
+  }
+}
+function decode({kind,a,hidden},prev){
+  if(kind==='cmd') return command(a,hidden);
+  const rows=[];
+  if(kind==='raw'){
+    payload(rows,a);
+    return {title:'HEX thuần',rows};
+  }
+  if(a.length<2) throw Error('Phản hồi cần ít nhất hai byte SW1 SW2.');
+  const sw=hex(a.slice(-2)).replace(' ',''), d=a.slice(0,-2);
+  rows.push(['SW1 · SW2',hex(a.slice(-2)),'hex']);
+  if(prev) rows.push(['Trả lời lệnh',prev.title]);
+  if(hidden) rows.push(['Dữ liệu','Nhật ký đã che nội dung cá nhân.']);
+  else {
+    if(sw==='9000' && prev) interpret(rows,d,prev.op);
+    if(d.length) payload(rows,d);
+    else rows.push(['Dữ liệu','Không có dữ liệu kèm theo']);
+  }
+  return {title:sw+' · '+status(sw),rows,style:sw==='9000'?'reply':'error'};
+}
+function add(parent,tag,text,cls=''){
+  const el=document.createElement(tag);
+  el.textContent=text;
+  el.className=cls;
+  parent.append(el);
+  return el;
+}
+function render(){
+  output.replaceChildren();
+  const lines=input.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+  $('empty').hidden=!!lines.length;
+  $('count').textContent=lines.length?'Kết quả · '+lines.length+' dòng':'Kết quả';
+  if(lines.length>300){add(output,'p','Mỗi lần đọc tối đa 300 dòng. Hãy chia nhỏ nhật ký.');return;}
+  let prev=null;
+  lines.forEach((line,i)=>{
+    const box=add(output,'article','');
+    const head=add(box,'div','');
+    try {
+      const parsed=parseLine(line,prev);
+      const info=decode(parsed,prev);
+      prev=parsed.kind==='cmd'?info:null;
+      box.className=info.style||'';
+      const name={cmd:'GỬI',res:'NHẬN',raw:'HEX'}[parsed.kind];
+      add(head,'b',(i+1)+' · '+name);
+      add(head,'strong',info.title);
+      const dl=add(box,'dl','');
+      for(const [key,val,type] of info.rows){
+        add(dl,'dt',key);
+        const dd=add(dl,'dd','',type);
+        if(type==='hex') add(dd,'code',val);
+        else dd.textContent=val;
+      }
+    } catch(e){
+      prev=null;
+      box.className='error';
+      add(head,'b','Dòng '+(i+1));
+      add(head,'strong',e.message);
+    }
+  });
+}
+const nameHex=hex([...new TextEncoder().encode('Nguyễn Văn An')]);
+const samples=[
+  '80 11 02 00 00\n'+nameHex+' 90 00',
+  '80 22 00 00 04\n00 01 86 A0 90 00',
+  '80 02 00 00 [DỮ LIỆU BẢO MẬT]\n63 C2',
+  '80 09 00 00 02\n02 01 90 00\n80 04 00 00 05\n03 01 01 01 00 90 00',
+  '00 A4 04 00 08 11 22 33 44 55 66 77 88 00\n90 00',
+  nameHex
+];
+function fill(value,format='auto'){
+  mode.value=format;
+  input.value=value;
+  render();
+  input.focus();
+}
+document.querySelectorAll('nav button').forEach((button,i)=>{
+  button.onclick=()=>fill(samples[i],i===5?'raw':'auto');
+});
+$('clear').onclick=()=>fill('');
+input.oninput=render;
+mode.onchange=render;
+render();
+</script>
+</html>

@@ -2,6 +2,8 @@ Cập nhật thanh toán SePay Sandbox. Xem [cấu hình và cách thử](docs/S
 
 # Smart Locker PC/SC
 
+Mở [trang đọc APDU](docs/apdu.html) trực tiếp bằng trình duyệt để xem lệnh, phản hồi, mã trạng thái và chữ UTF-8. Công cụ chạy ngoại tuyến, mỗi dòng nhận một bản tin.
+
 Hệ thống tủ thông minh gồm Java Card, host PC/SC bằng Spring Boot, web kiosk/quản trị và ứng dụng Android. **Chip quyết định PIN, dữ liệu thẻ và số dư ví**; backend điều phối thiết bị, tài khoản, thanh toán và đối soát. PostgreSQL lưu dữ liệu nghiệp vụ cùng bản đồng bộ từ chip.
 
 **Báo cáo và hướng dẫn:** [Thư mục tài liệu](output/tai-lieu/README.md) · [Hướng dẫn PDF A–Z](output/tai-lieu/HUONG_DAN_SU_DUNG_A_Z.pdf).
