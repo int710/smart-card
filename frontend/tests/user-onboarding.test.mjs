@@ -30,7 +30,7 @@ const { createRoot } = await import("react-dom/client");
 const built = await build({
   stdin: {
     contents:
-      'export {default as AdminProfilesPanel} from "../src/features/user/components/AdminProfilesPanel.jsx"; export {default as UserCardsPanel} from "../src/features/user/components/UserCardsPanel.jsx"; export {api} from "../src/core/api/api.js";',
+      'export {default as AdminProfilesPanel} from "../src/features/user/components/AdminProfilesPanel.jsx"; export {default as AdminCardDetails} from "../src/features/card/components/AdminCardDetails.jsx"; export {default as UserCardsPanel} from "../src/features/user/components/UserCardsPanel.jsx"; export {api} from "../src/core/api/api.js";',
     resolveDir: path.dirname(fileURLToPath(import.meta.url)),
     loader: "jsx",
   },
@@ -45,7 +45,8 @@ const mod = new Module(fileURLToPath(import.meta.url));
 mod.filename = fileURLToPath(import.meta.url);
 mod.paths = Module._nodeModulePaths(path.dirname(mod.filename));
 mod._compile(built.outputFiles[0].text, mod.filename);
-const { AdminProfilesPanel, UserCardsPanel, api } = mod.exports;
+const { AdminProfilesPanel, AdminCardDetails, UserCardsPanel, api } =
+  mod.exports;
 
 const button = (label) =>
   [...document.querySelectorAll("button")].find(
@@ -71,6 +72,95 @@ const adminPanel = (props = {}) =>
     onIssue() {},
     ...props,
   });
+
+test("admin refreshes chip data separately from the account and unsaved edits", async () => {
+  const original = api.request;
+  const profile = {
+    code: "U1",
+    fullName: "An",
+    hometown: "Hà Nội",
+    username: "an",
+  };
+  let card = { cardId: "C1", queQuan: "Huế", anh: "YWJj", phone: "0912345678" };
+  api.request = async ({ url }) => {
+    if (url === "/api/admin/profiles")
+      return { status: 200, data: { profiles: [profile] } };
+    assert.equal(url, "/api/admin/profiles/U1");
+    return { status: 200, data: { profile, cards: [card] } };
+  };
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(adminPanel()));
+    await act(async () => button("Sửa").click());
+    await setInput("profile-hometown", "Đang sửa");
+    assert.match(document.body.textContent, /Hà Nội/);
+    assert.match(document.body.textContent, /Huế/);
+    assert.equal(
+      document.querySelector("img").src,
+      "data:image/jpeg;base64,YWJj",
+    );
+    card = { ...card, queQuan: "Đà Nẵng", anh: "", phone: "" };
+    await act(async () => button("Làm mới").click());
+    assert.match(document.body.textContent, /Đà Nẵng/);
+    assert.doesNotMatch(document.body.textContent, /Huế|0912345678/);
+    assert.equal(document.querySelector("img"), null);
+    assert.equal(document.getElementById("profile-hometown").value, "Đang sửa");
+  } finally {
+    await act(async () => root.unmount());
+    api.request = original;
+  }
+});
+
+test("open admin card reloads the same ID and uses contacts from the detail response", async () => {
+  const original = api.request;
+  const previous = window.setInterval;
+  let tick;
+  window.setInterval = (callback, ms) => {
+    assert.equal(ms, 30000);
+    tick = callback;
+    return 1;
+  };
+  const page = { content: [], totalPages: 0 };
+  let current = { cardId: "C1", anh: "YWJj", email: "old@example.test" };
+  api.request = async ({ url }) => {
+    assert.equal(url, "/api/admin/cards/C1?page=0&size=10");
+    return {
+      status: 200,
+      data: { card: current, operations: page, snapshots: page },
+    };
+  };
+  const render = () =>
+    React.createElement(AdminCardDetails, {
+      card: { cardId: "C1", email: "stale@example.test" },
+      csrf: "csrf",
+      onError: assert.fail,
+    });
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(render()));
+    assert.match(document.body.textContent, /old@example.test/);
+    current = { ...current, anh: "ZGVm", email: "new@example.test" };
+    await act(async () => root.render(render()));
+    assert.equal(
+      document.querySelector("img").src,
+      "data:image/jpeg;base64,ZGVm",
+    );
+    assert.match(document.body.textContent, /new@example.test/);
+    current = { ...current, email: "", phone: "0987654321" };
+    Object.defineProperty(document, "hidden", {
+      configurable: true,
+      value: false,
+    });
+    await act(async () => tick());
+    assert.match(document.body.textContent, /0987654321/);
+    assert.doesNotMatch(document.body.textContent, /@example.test/);
+  } finally {
+    delete document.hidden;
+    window.setInterval = previous;
+    await act(async () => root.unmount());
+    api.request = original;
+  }
+});
 
 test("admin views, edits and cancels profile changes without regenerating credentials", async () => {
   const original = api.request;

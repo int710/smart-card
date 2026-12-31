@@ -10,6 +10,13 @@ Cấu trúc source/build cập nhật 24/12/2026: [kiến trúc](../docs/ARCHITE
 - Được sửa: quê quán `quequan` (64 byte UTF-8), điện thoại `phone` (để trống hoặc đúng 10 chữ số), email `email` (64 byte).
 - Không dùng địa chỉ liên hệ/tạm trú và liên hệ khẩn cấp. Frontend/API/applet mới không cung cấp các field này. Các cột SQL cũ được giữ để bảo toàn dữ liệu lịch sử, không được đọc/ghi bởi luồng hiện hành.
 
+## Xem dữ liệu thẻ đã đồng bộ
+
+- Backend lưu ảnh và thông tin liên hệ từ cùng một lần đọc chip trong một giao dịch SQL. Lần đọc nhanh bỏ qua ảnh sẽ giữ ảnh đã lưu.
+- `GET /api/user/cards` trả về ảnh JPEG Base64 trong trường `anh` cùng `queQuan`, `phone` và `email` của từng thẻ thuộc tài khoản. Android hiển thị theo mã thẻ đang xem trong **Chi tiết thẻ** và **Tài khoản**. Nút làm mới lấy dữ liệu mới nhất từ máy chủ.
+- Trong quản trị, **Hồ sơ người dùng → Chi tiết** hiển thị hồ sơ tài khoản riêng với từng thẻ liên kết chưa lưu trữ. **Cấp phát thẻ** và **Lưu trữ thẻ** lấy ảnh cùng thông tin liên hệ từ `GET /api/admin/cards/{cardId}` với khóa quê quán là `quequan`.
+- Màn hình chi tiết quản trị tải lại khi bấm **Làm mới**, khi quay lại tab và mỗi 30 giây khi tab hiển thị. Việc này chỉ đọc dữ liệu máy chủ. Để đọc lại chip, xác minh PIN tại trạm và chọn **Đọc hồ sơ và ảnh**.
+
 ## Tài khoản tự sinh và cấp phát (bản hiện tại)
 
 1. Admin tạo hồ sơ qua POST `/api/admin/profiles`; backend tạo hồ sơ và tài khoản trong cùng transaction. Response có `profile` và `credentials` gồm `username`, `temporaryPassword`. Không có form nhập tài khoản thủ công.

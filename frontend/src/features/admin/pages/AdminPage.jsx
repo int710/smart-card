@@ -1,6 +1,7 @@
 import CardPinStatus from "../../card/components/CardPinStatus";
 import { useEffect, useState } from "react";
 import { adminRequest } from "../../../core/api/adminApi";
+import { useAdminDetail } from "../../../core/api/useAdminDetail";
 import { vnd } from "../../../core/formatters";
 import Icon from "../../../core/ui/Icon";
 import Toast from "../../../core/ui/Toast";
@@ -162,11 +163,17 @@ export default function AdminPage() {
   const [appliedCardQuery, setAppliedCardQuery] = useState("");
   const [syncPin, setSyncPin] = useState("");
   const [selectedCard, setSelectedCard] = useState("");
-  const [cardDetail, setCardDetail] = useState(null);
   const [detailPage, setDetailPage] = useState(0);
   const [loading, setLoading] = useState(false);
   const [listLoading, setListLoading] = useState(false);
-  const [detailLoading, setDetailLoading] = useState(false);
+  const cardDetail = useAdminDetail(
+    authenticated && section === "cards" && selectedCard
+      ? `/api/admin/cards/${encodeURIComponent(selectedCard)}?page=${detailPage}&size=10`
+      : null,
+    csrf,
+    reload,
+    setError,
+  );
   const [lastUpdated, setLastUpdated] = useState(null);
   const [savedLockers, setSavedLockers] = useState([]);
   const [savingLocker, setSavingLocker] = useState(null);
@@ -225,7 +232,6 @@ export default function AdminPage() {
       setCards(null);
       setRentals(null);
       setSelectedCard("");
-      setCardDetail(null);
       setSyncPin("");
       setNotice("");
       setError("Phiên quản trị đã hết hạn. Vui lòng đăng nhập lại.");
@@ -350,32 +356,6 @@ export default function AdminPage() {
     };
   }, [authenticated, section, csrf, cardPage, appliedCardQuery, reload]);
 
-  useEffect(() => {
-    if (!authenticated || section !== "cards" || !selectedCard)
-      return undefined;
-    let active = true;
-    setDetailLoading(true);
-    setCardDetail(null);
-    adminRequest(
-      "GET",
-      `/api/admin/cards/${encodeURIComponent(selectedCard)}?page=${detailPage}&size=10`,
-      undefined,
-      csrf,
-    )
-      .then((data) => {
-        if (active) setCardDetail(data);
-      })
-      .catch((e) => {
-        if (active) setError(e.message);
-      })
-      .finally(() => {
-        if (active) setDetailLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [authenticated, section, csrf, selectedCard, detailPage, reload]);
-
   async function login(event) {
     event.preventDefault();
     if (busy || loginRetryAt > Date.now()) return;
@@ -413,7 +393,6 @@ export default function AdminPage() {
       setAuthenticated(false);
       setCsrf("");
       setSelectedCard("");
-      setCardDetail(null);
       setSummary(null);
       setLockers([]);
       setSavedLockers([]);
@@ -1096,7 +1075,6 @@ export default function AdminPage() {
                         setCardPage(0);
                         setAppliedCardQuery(cardQuery.trim());
                         setSelectedCard("");
-                        setCardDetail(null);
                       }}
                     >
                       <input
@@ -1153,7 +1131,6 @@ export default function AdminPage() {
                                   <button
                                     className="admin-card-link"
                                     onClick={() => {
-                                      setCardDetail(null);
                                       setSelectedCard(item.cardId);
                                       setDetailPage(0);
                                     }}
@@ -1186,7 +1163,7 @@ export default function AdminPage() {
                     />
                   </section>
 
-                  {selectedCard && detailLoading && (
+                  {selectedCard && cardDetail === undefined && (
                     <div className="admin-box admin-empty" role="status">
                       Đang tải hồ sơ thẻ…
                     </div>
@@ -1204,7 +1181,6 @@ export default function AdminPage() {
                           className="btn sm ghost"
                           onClick={() => {
                             setSelectedCard("");
-                            setCardDetail(null);
                           }}
                         >
                           Đóng
@@ -1230,6 +1206,12 @@ export default function AdminPage() {
                           </span>
                           <span>
                             Quê quán <b>{cardDetail.card.quequan || "—"}</b>
+                          </span>
+                          <span>
+                            Điện thoại <b>{cardDetail.card.phone || "—"}</b>
+                          </span>
+                          <span>
+                            Email <b>{cardDetail.card.email || "—"}</b>
                           </span>
                           <span>
                             Số dư gần nhất <b>{vnd(cardDetail.card.balance)}</b>

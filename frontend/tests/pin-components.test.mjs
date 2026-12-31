@@ -1062,6 +1062,10 @@ test("idle expiry clears card data and pending PIN requests; stale status cannot
     });
     assert.equal(controller.card.balance, 50000);
     assert.equal(controller.profile.hoten, "Private name");
+    assert.equal(
+      controller.photoPreview,
+      "data:image/jpeg;base64,private-photo",
+    );
     assert.equal(calls.filter((c) => c.url === "/api/pin/activity").length, 1);
     for (let i = 0; i < 8 && controller.pinRequest; i++) {
       await act(async () => {

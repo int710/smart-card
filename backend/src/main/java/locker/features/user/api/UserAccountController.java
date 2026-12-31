@@ -37,7 +37,9 @@ public class UserAccountController {
 
     @GetMapping("/api/admin/profiles/{code}")
     public Map<String, Object> profile(@PathVariable String code) {
-        return Map.of("ok", true, "profile", users.getProfile(code));
+        var profile = users.getProfile(code);
+        return Map.of(
+                "ok", true, "profile", profile, "cards", cards.listForProfile(profile.code()));
     }
 
     @PostMapping("/api/admin/profiles")

@@ -34,7 +34,7 @@ export default function InfoPanel({ locker }) {
     setValues(
       Object.fromEntries(editable.map(([key]) => [key, profile[key] || ""])),
     );
-  }, [profile, card.card?.id]);
+  }, [profile.quequan, profile.phone, profile.email, card.card?.id]);
   const changed = editable.some(
     ([key]) => (values[key] || "") !== (profile[key] || ""),
   );

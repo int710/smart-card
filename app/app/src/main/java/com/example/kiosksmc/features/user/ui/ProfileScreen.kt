@@ -23,6 +23,8 @@ import com.example.kiosksmc.core.designsystem.Notice
 import com.example.kiosksmc.core.designsystem.SectionTitle
 import com.example.kiosksmc.core.ui.birthDate
 import com.example.kiosksmc.core.ui.initials
+import com.example.kiosksmc.features.card.ui.CardContacts
+import com.example.kiosksmc.features.card.ui.CardPhoto
 
 @Composable
 internal fun ProfileScreen(
@@ -50,11 +52,13 @@ internal fun ProfileScreen(
                             .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            initials(profile.fullName),
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                        CardPhoto(state.selectedCard?.photoBase64, Modifier.fillMaxSize()) {
+                            Text(
+                                initials(profile.fullName),
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(profile.fullName, style = MaterialTheme.typography.titleLarge)
@@ -64,6 +68,14 @@ internal fun ProfileScreen(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
+                }
+            }
+        }
+        state.selectedCard?.let { card ->
+            item { SectionTitle("Thông tin thẻ đã đồng bộ", card.id) }
+            item {
+                IosPanel {
+                    Column(Modifier.fillMaxWidth().padding(18.dp)) { CardContacts(card) }
                 }
             }
         }

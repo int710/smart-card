@@ -347,7 +347,7 @@ public class CardLifecycleService {
     }
 
     private Map<String, Object> toAdminMap(CardAccountEntity c) {
-        var value = toUserMap(c);
+        var value = cardSummary(c);
         value.put("reportedUnusableAt", c.getReportedUnusableAt());
         value.putAll(CardPinStatus.view(c));
         value.put("cryptoProtocol", c.getCryptoProtocol());
@@ -366,6 +366,12 @@ public class CardLifecycleService {
     }
 
     private Map<String, Object> toUserMap(CardAccountEntity c) {
+        var value = cardSummary(c);
+        value.put("anh", c.getPhotoBase64());
+        return value;
+    }
+
+    private Map<String, Object> cardSummary(CardAccountEntity c) {
         Map<String, Object> value = new LinkedHashMap<>();
         value.put("cardId", c.getCardId());
         value.put("profileCode", c.getProfileCode());

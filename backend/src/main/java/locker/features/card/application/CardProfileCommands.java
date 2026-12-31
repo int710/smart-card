@@ -57,7 +57,6 @@ final class CardProfileCommands {
         }
         p.putAll(readExtended(ctx));
         session.archive.syncProfile(session.cardId, p, session.cardRevision);
-        session.archive.extended(session.cardId, p);
         return m("profile", p);
     }
 

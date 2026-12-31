@@ -25,6 +25,19 @@ class ApiContractTest {
         """{"cardId":"KOS261211001","profileCode":"HS001","hoTen":"Nguyễn An","lifecycleStatus":"ACTIVE","balance":null,"lastSyncedAt":null}"""
 
     @Test
+    fun cardPhotoAndContactsFollowTheCardAndCanBeCleared() {
+        val json = JSONObject(cardJson).put("anh", "/9j/2Q==").put("queQuan", "Huế")
+            .put("phone", "0912345678").put("email", "card@example.test")
+        val cards = ApiJson.cards(JSONArray().put(json).put(JSONObject(cardJson).put("cardId", "B")))
+        assertEquals("/9j/2Q==", cards.first().photoBase64)
+        assertEquals("Huế", cards.first().hometown)
+        assertEquals("0912345678", cards.first().phone)
+        assertEquals("card@example.test", cards.first().email)
+        assertNull(cards.last().photoBase64)
+        assertNull(ApiJson.cards(JSONArray().put(json.put("anh", ""))).single().photoBase64)
+    }
+
+    @Test
     fun sepayCheckoutOnlyOpensTheConfiguredBackendOrigin() {
         withServer { server, base ->
             var checkoutPath: String? = null

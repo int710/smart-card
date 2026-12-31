@@ -175,19 +175,6 @@ public class CardArchiveService {
     }
 
     @Transactional
-    public void extended(String id, Map<String, Object> body) {
-        CardAccountEntity card = getCard(id);
-        String phone = text(body.get("phone")), email = text(body.get("email"));
-        boolean changed =
-                !Objects.equals(card.getPhone(), phone) || !Objects.equals(card.getEmail(), email);
-        card.setPhone(phone);
-        card.setEmail(email);
-        if (changed) card.setExtendedUpdatedAt(Instant.now());
-        card.setLastSyncedAt(Instant.now());
-        cards.save(card);
-    }
-
-    @Transactional
     public void seen(String cardId, long revision) {
         CardAccountEntity card = getOrCreate(cardId);
         card.setLastSeenAt(Instant.now());
@@ -216,6 +203,14 @@ public class CardArchiveService {
         card.setNgaySinh(ngaySinh);
         card.setQueQuan(queQuan);
         card.setPhotoBase64(photo);
+        // Publish the contacts and photo from this chip read in the same transaction.
+        String phone = text(profile.getOrDefault("phone", card.getPhone()));
+        String email = text(profile.getOrDefault("email", card.getEmail()));
+        if (!Objects.equals(card.getPhone(), phone) || !Objects.equals(card.getEmail(), email)) {
+            card.setPhone(phone);
+            card.setEmail(email);
+            card.setExtendedUpdatedAt(Instant.now());
+        }
         card.setCardRevision(revision);
         card.setLastSyncedAt(Instant.now());
         cards.save(card);

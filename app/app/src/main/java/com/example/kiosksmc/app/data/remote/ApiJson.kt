@@ -63,6 +63,7 @@ object ApiJson {
                 c.optionalText("lastSyncedAt"),
                 c.optionalText("deletedAt"),
                 c.optBoolean("pinChangeRequired", false),
+                photoBase64 = c.optionalText("anh"),
             )
         }
 

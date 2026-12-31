@@ -457,9 +457,10 @@ class SmartCardServiceTest {
         var actual = (Map<?, ?>) result.get("profile");
         assertEquals("0912345678", actual.get("phone"));
         verify(archive)
-                .extended(
+                .syncProfile(
                         eq("1234567890ABCDEF"),
-                        argThat(value -> "0912345678".equals(value.get("phone"))));
+                        argThat(value -> "0912345678".equals(value.get("phone"))),
+                        anyLong());
         assertEquals("Hanoi", actual.get("quequan"));
         assertEquals(1, commands.stream().filter(c -> c.getINS() == 0x16).count());
         assertEquals(
@@ -493,9 +494,10 @@ class SmartCardServiceTest {
         var profile = (Map<?, ?>) service.readProfile(new CardContext()).get("profile");
         assertEquals("0912345678", profile.get("phone"));
         verify(archive)
-                .extended(
+                .syncProfile(
                         eq("1234567890ABCDEF"),
-                        argThat(value -> "0912345678".equals(value.get("phone"))));
+                        argThat(value -> "0912345678".equals(value.get("phone"))),
+                        anyLong());
     }
 
     @Test
@@ -578,7 +580,6 @@ class SmartCardServiceTest {
         assertTrue(commands.stream().noneMatch(c -> c.getINS() == 2));
         assertTrue(commands.stream().noneMatch(c -> Set.of(0x10, 0x14, 0x16).contains(c.getINS())));
         verify(archive, never()).syncProfile(anyString(), anyMap(), anyLong());
-        verify(archive, never()).extended(anyString(), anyMap());
         verify(archive, never())
                 .beginOperation(
                         anyString(),

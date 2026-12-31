@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { adminRequest } from "../../../core/api/adminApi";
+import { useAdminDetail } from "../../../core/api/useAdminDetail";
+import SyncedCardProfile from "../../card/components/SyncedCardProfile";
 import { validateUserProfile } from "../../card/lib/cardValidation";
 
 const empty = {
@@ -26,7 +28,16 @@ export default function AdminProfilesPanel({
   const [profiles, setProfiles] = useState([]);
   const [form, setForm] = useState(empty);
   const [editing, setEditing] = useState(null);
-  const [details, setDetails] = useState(null);
+  const [selectedCode, setSelectedCode] = useState(null);
+  const detail = useAdminDetail(
+    selectedCode
+      ? `/api/admin/profiles/${encodeURIComponent(selectedCode)}`
+      : null,
+    csrf,
+    profiles,
+    onError,
+  );
+  const details = detail?.profile;
   const [issued, setIssued] = useState(null);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
@@ -54,7 +65,7 @@ export default function AdminProfilesPanel({
     setEditing(null);
     setForm(empty);
   }
-  async function openProfile(profile, edit = false) {
+  async function editProfile(profile) {
     if (busy) return;
     setBusy(true);
     try {
@@ -64,15 +75,13 @@ export default function AdminProfilesPanel({
         undefined,
         csrf,
       );
-      setDetails(data.profile);
-      if (edit) {
-        setEditing(data.profile.code);
-        setForm(
-          Object.fromEntries(
-            Object.keys(empty).map((key) => [key, data.profile[key] || ""]),
-          ),
-        );
-      }
+      setSelectedCode(data.profile.code);
+      setEditing(data.profile.code);
+      setForm(
+        Object.fromEntries(
+          Object.keys(empty).map((key) => [key, data.profile[key] || ""]),
+        ),
+      );
     } catch (e) {
       onError(e.message);
     } finally {
@@ -93,7 +102,7 @@ export default function AdminProfilesPanel({
         csrf,
       );
       if (editing) {
-        setDetails(data.profile);
+        setSelectedCode(data.profile.code);
         setIssued((current) =>
           current?.profile.code === editing
             ? { ...current, profile: data.profile }
@@ -131,9 +140,7 @@ export default function AdminProfilesPanel({
         csrf,
       );
       if (editing === profile.code) cancelEdit();
-      setDetails((current) =>
-        current?.code === profile.code ? null : current,
-      );
+      setSelectedCode((current) => (current === profile.code ? null : current));
       setIssued((current) =>
         current?.profile.code === profile.code ? null : current,
       );
@@ -158,9 +165,6 @@ export default function AdminProfilesPanel({
         csrf,
       );
       setIssued({ profile: data.profile, ...data.credentials });
-      setDetails((current) =>
-        current?.code === profile.code ? data.profile : current,
-      );
       onNotice("Đã tạo tài khoản và mật khẩu tạm.");
       await load();
     } catch (e) {
@@ -189,9 +193,6 @@ export default function AdminProfilesPanel({
         csrf,
       );
       setIssued({ profile: data.profile, ...data.credentials });
-      setDetails((current) =>
-        current?.code === profile.code ? data.profile : current,
-      );
       onNotice(
         "Đã cấp lại mật khẩu tạm và thu hồi các phiên cũ. Bàn giao mật khẩu mới cho người dùng.",
       );
@@ -325,8 +326,11 @@ export default function AdminProfilesPanel({
       {details && (
         <section className="admin-box" aria-labelledby="profile-details-title">
           <div className="admin-section-heading">
-            <h2 id="profile-details-title">Chi tiết hồ sơ</h2>
-            <button className="btn sm ghost" onClick={() => setDetails(null)}>
+            <h2 id="profile-details-title">Hồ sơ tài khoản</h2>
+            <button
+              className="btn sm ghost"
+              onClick={() => setSelectedCode(null)}
+            >
               Đóng chi tiết
             </button>
           </div>
@@ -342,6 +346,17 @@ export default function AdminProfilesPanel({
               </span>
             ))}
           </div>
+          {detail.cards
+            ?.filter((card) => !card.deletedAt)
+            .map((card) => (
+              <div key={card.cardId}>
+                <h3 className="admin-subheading">
+                  Thông tin thẻ đã đồng bộ · {card.cardId}
+                  {card.lifecycleStatus === "REVOKED" && " (đã thu hồi)"}
+                </h3>
+                <SyncedCardProfile card={card} />
+              </div>
+            ))}
         </section>
       )}
       <section className="admin-box">
@@ -405,14 +420,14 @@ export default function AdminProfilesPanel({
                         <button
                           className="btn sm ghost"
                           disabled={busy}
-                          onClick={() => openProfile(profile)}
+                          onClick={() => setSelectedCode(profile.code)}
                         >
                           Chi tiết
                         </button>
                         <button
                           className="btn sm ghost"
                           disabled={busy}
-                          onClick={() => openProfile(profile, true)}
+                          onClick={() => editProfile(profile)}
                         >
                           Sửa
                         </button>

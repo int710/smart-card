@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { userRequest, USER_SESSION_KEY } from "../../../core/api/userApi";
 import { vnd } from "../../../core/formatters";
+import SyncedCardProfile from "../../card/components/SyncedCardProfile";
 
 const states = {
   PERSONALIZING: "Đang cấp phát",
@@ -351,22 +352,13 @@ export default function UserCardsPanel({ onOpenCard, locker }) {
                 {states[card.lifecycleStatus] || card.lifecycleStatus}
               </span>
             </div>
-            <div className="g3">
-              <div>
-                <small>Số dư đã đồng bộ</small>
-                <b>
-                  {card.balance == null ? "Chưa có dữ liệu" : vnd(card.balance)}
-                </b>
-              </div>
-              <div>
-                <small>Đồng bộ gần nhất</small>
-                <b>
-                  {card.lastSyncedAt
-                    ? new Date(card.lastSyncedAt).toLocaleString("vi-VN")
-                    : "Chưa đồng bộ"}
-                </b>
-              </div>
-            </div>
+            <SyncedCardProfile card={card} />
+            <p>
+              Số dư đã đồng bộ{" "}
+              <b>
+                {card.balance == null ? "Chưa có dữ liệu" : vnd(card.balance)}
+              </b>
+            </p>
             {card.lifecycleStatus === "ISSUED_INACTIVE" && (
               <button
                 type="button"

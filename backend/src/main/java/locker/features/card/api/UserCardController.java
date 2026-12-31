@@ -1,6 +1,7 @@
 package locker.features.card.api;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 import locker.features.card.application.CardLifecycleService;
 import locker.features.user.application.UserAccountService;
@@ -44,8 +45,9 @@ public class UserCardController {
     }
 
     @GetMapping({"/api/virtual-cards", "/api/user/cards"})
-    public Map<String, Object> listUser(HttpServletRequest request) {
+    public Map<String, Object> listUser(HttpServletRequest request, HttpServletResponse response) {
         var user = users.authenticate(request.getHeader("Authorization"));
+        response.setHeader("Cache-Control", "no-store");
         return Map.of("ok", true, "cards", service.listForProfile(user.profileCode()));
     }
 

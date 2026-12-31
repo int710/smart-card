@@ -26,8 +26,8 @@ import com.example.kiosksmc.core.ui.initials
 import com.example.kiosksmc.features.auth.ui.LoginScreen
 import com.example.kiosksmc.features.auth.ui.ChangePasswordScreen
 import com.example.kiosksmc.features.card.domain.CardOperation
-import com.example.kiosksmc.features.card.domain.LockerCard
 import com.example.kiosksmc.features.card.ui.CardDetails
+import com.example.kiosksmc.features.card.ui.CardPhoto
 import com.example.kiosksmc.features.card.ui.CardsScreen
 import com.example.kiosksmc.features.card.ui.HistoryScreen
 import com.example.kiosksmc.features.home.ui.HomeScreen
@@ -38,12 +38,13 @@ import com.example.kiosksmc.features.user.ui.ProfileScreen
 fun LockerApp(state: LockerUiState, actions: LockerActions) {
     var settings by remember { mutableStateOf(false) }
     var help by remember { mutableStateOf(false) }
-    var cardDetails by remember { mutableStateOf<LockerCard?>(null) }
+    var detailId by remember { mutableStateOf<String?>(null) }
+    val cardDetails = state.cards.find { it.id == detailId }
     var receipt by remember { mutableStateOf<CardOperation?>(null) }
     var confirmLogout by remember { mutableStateOf(false) }
     LaunchedEffect(state.authenticated) {
         if (!state.authenticated) {
-            cardDetails = null
+            detailId = null
             receipt = null
             confirmLogout = false
         }
@@ -112,11 +113,13 @@ fun LockerApp(state: LockerUiState, actions: LockerActions) {
                         color = MaterialTheme.colorScheme.primaryContainer,
                     ) {
                         Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
-                            Text(
-                                initials(state.profile?.fullName.orEmpty()),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
+                            CardPhoto(state.selectedCard?.photoBase64, Modifier.fillMaxSize()) {
+                                Text(
+                                    initials(state.profile?.fullName.orEmpty()),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                         }
                     }
                 }
@@ -155,10 +158,10 @@ fun LockerApp(state: LockerUiState, actions: LockerActions) {
                                     state,
                                     actions,
                                     { help = true },
-                                    { cardDetails = it },
+                                    { detailId = it.id },
                                     { receipt = it },
                                 )
-                            Destination.CARDS -> CardsScreen(state, actions, { cardDetails = it })
+                            Destination.CARDS -> CardsScreen(state, actions, { detailId = it.id })
                             Destination.HISTORY -> HistoryScreen(state, actions, { receipt = it })
                             Destination.PROFILE ->
                                 ProfileScreen(
@@ -205,7 +208,7 @@ fun LockerApp(state: LockerUiState, actions: LockerActions) {
     cardDetails
         ?.takeIf { state.authenticated }
         ?.let { card ->
-            ModalBottomSheet(onDismissRequest = { cardDetails = null }) {
+            ModalBottomSheet(onDismissRequest = { detailId = null }) {
                 CardDetails(card, state.balanceVisible)
             }
         }

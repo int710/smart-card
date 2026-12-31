@@ -1168,7 +1168,6 @@ class UserAccountFlowTest {
                 .thenAnswer(
                         invocation -> {
                             Map<String, Object> body = invocation.getArgument(1);
-                            archive.extended(id, body);
                             archive.syncProfile(
                                     id,
                                     Map.of(
@@ -1180,8 +1179,12 @@ class UserAccountFlowTest {
                                             "2000-01-01",
                                             "quequan",
                                             body.get("quequan"),
+                                            "phone",
+                                            body.get("phone"),
+                                            "email",
+                                            body.get("email"),
                                             "anh",
-                                            ""),
+                                            "/9j/2Q=="),
                                     9L);
                             return Map.of("updated", true);
                         });
@@ -1213,6 +1216,26 @@ class UserAccountFlowTest {
                     .andExpect(jsonPath("$.card.emergencyContact").doesNotExist())
                     .andExpect(jsonPath("$.card.pin").doesNotExist());
         }
+        mvc.perform(get("/api/user/cards").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.cards[0].anh").value("/9j/2Q=="))
+                .andExpect(jsonPath("$.cards[0].queQuan").value("Hue"))
+                .andExpect(jsonPath("$.cards[0].phone").value("0912345678"))
+                .andExpect(jsonPath("$.cards[0].email").value("owner@example.com"));
+        mvc.perform(get("/api/admin/cards/" + id).session(admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.card.anh").value("/9j/2Q=="))
+                .andExpect(jsonPath("$.card.quequan").value("Hue"))
+                .andExpect(jsonPath("$.card.phone").value("0912345678"))
+                .andExpect(jsonPath("$.card.email").value("owner@example.com"));
+        mvc.perform(get("/api/admin/profiles/" + code).session(admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.profile.hometown").value("Hanoi"))
+                .andExpect(jsonPath("$.cards[0].cardId").value(id))
+                .andExpect(jsonPath("$.cards[0].anh").value("/9j/2Q=="))
+                .andExpect(jsonPath("$.cards[0].queQuan").value("Hue"))
+                .andExpect(jsonPath("$.cards[0].defaultPin").doesNotExist());
         mvc.perform(
                         put("/api/user/cards/" + id + "/extended")
                                 .header("Authorization", "Bearer " + token)
@@ -1221,6 +1244,9 @@ class UserAccountFlowTest {
                 .andExpect(status().isBadRequest());
         String other = profile("Other Contact Owner"),
                 otherToken = account(other, "other_" + other.toLowerCase(Locale.ROOT));
+        mvc.perform(get("/api/user/cards").header("Authorization", "Bearer " + otherToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cards.length()").value(0));
         mvc.perform(
                         put("/api/user/cards/" + id + "/extended")
                                 .header("Authorization", "Bearer " + otherToken)

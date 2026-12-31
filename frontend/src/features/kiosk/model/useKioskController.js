@@ -489,7 +489,7 @@ export default function useKioskController() {
     toast,
     showToast,
     profile,
-    setProfile,
+    setProfile: applyProfile,
     photo,
     setPhoto,
     photoPreview,

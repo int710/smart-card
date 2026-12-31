@@ -609,6 +609,7 @@ export default function AdminCardsPanel({
       </section>
       {selectedCard && (
         <AdminCardDetails
+          key={selectedCard.cardId}
           card={selectedCard}
           csrf={csrf}
           onError={onError}

@@ -1,30 +1,16 @@
-import { useEffect, useState } from "react";
-import { adminRequest } from "../../../core/api/adminApi";
+import { useState } from "react";
+import { useAdminDetail } from "../../../core/api/useAdminDetail";
 import CardPinStatus from "./CardPinStatus";
 import { vnd } from "../../../core/formatters";
 const date = (value) => (value ? new Date(value).toLocaleString("vi-VN") : "—");
 export default function AdminCardDetails({ card, csrf, onClose, onError }) {
-  const [data, setData] = useState(null),
-    [page, setPage] = useState(0);
-  useEffect(() => {
-    let active = true;
-    setData(null);
-    adminRequest(
-      "GET",
-      `/api/admin/cards/${encodeURIComponent(card.cardId)}?page=${page}&size=10`,
-      undefined,
-      csrf,
-    )
-      .then((value) => {
-        if (active) setData(value);
-      })
-      .catch((e) => {
-        if (active) onError(e.message);
-      });
-    return () => {
-      active = false;
-    };
-  }, [card.cardId, csrf, page]);
+  const [page, setPage] = useState(0);
+  const data = useAdminDetail(
+    `/api/admin/cards/${encodeURIComponent(card.cardId)}?page=${page}&size=10`,
+    csrf,
+    card,
+    onError,
+  );
   return (
     <section className="admin-box">
       <div className="admin-section-heading">
@@ -38,7 +24,9 @@ export default function AdminCardDetails({ card, csrf, onClose, onError }) {
       </div>
       {!data ? (
         <div className="admin-empty" role="status">
-          Đang tải chi tiết…
+          {data === null
+            ? "Không tải được chi tiết thẻ."
+            : "Đang tải chi tiết…"}
         </div>
       ) : (
         <>
@@ -56,8 +44,8 @@ export default function AdminCardDetails({ card, csrf, onClose, onError }) {
                 ["Ngày sinh", data.card.ngaysinh],
                 ["Quê quán", data.card.quequan],
                 ["Tài khoản", card.assignedUsername],
-                ["Số điện thoại", card.phone],
-                ["Email", card.email],
+                ["Số điện thoại", data.card.phone],
+                ["Email", data.card.email],
                 [
                   "Số dư lưu",
                   data.card.balance == null

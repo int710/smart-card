@@ -13,6 +13,7 @@ data class LockerCard(
     val lastSyncedAt: String?,
     val deletedAt: String?,
     val pinChangeRequired: Boolean = false,
+    val photoBase64: String? = null,
 ) {
     val usable: Boolean
         get() = lifecycle == "ACTIVE" && deletedAt == null && !pinChangeRequired

@@ -705,6 +705,40 @@ label {
   font-weight: 700;
   text-align: center;
 }
+.synced-card-profile {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 18px;
+  padding: 16px;
+  margin: 12px 0;
+  border-radius: 12px;
+  background: #f4f7fc;
+  color: #162b46;
+}
+.synced-card-profile img {
+  width: 84px;
+  height: 84px;
+  object-fit: cover;
+  border-radius: 10px;
+}
+.synced-card-profile dl {
+  display: grid;
+  flex: 1 1 270px;
+  grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+  gap: 14px;
+  margin: 0;
+}
+.synced-card-profile dt {
+  font-size: 12px;
+  color: #526780;
+}
+.synced-card-profile dd {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
 .g3 {
   display: grid;
   grid-template-columns: 1fr 1fr;
